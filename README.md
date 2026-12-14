@@ -1,19 +1,29 @@
-# SkiVision AI V4 - Multi-Skier Video Overlay
+# SkiVision AI V5.1: experimental single-course compositing
 
-A static, client-side prototype for comparing two ski videos from the same slope.
+## What it does
+- Reads two local ski videos.
+- Estimates a per-frame background homography using ORB and RANSAC.
+- Keeps video A as the ONLY background, including gates.
+- Extracts skier B with OpenCV GrabCut from manually supplied, time-interpolated bounding boxes.
+- Warps skier B onto video A and writes an MP4 plus per-frame CSV.
+- If registration fails, displays A only rather than duplicating gates.
 
-## Features
-- Two local video uploads, manual start-time alignment, synchronized playback.
-- Adjustable opacity overlay or side-by-side comparison.
-- Browser-based WebM recording and export (no audio).
-- No backend, dependencies, CDN, or build step.
+## Limitations (important)
+- **Prototype, not robust AI person segmentation.** GrabCut may remove skis/poles or include snow, gates, or other skiers. The bounding boxes in the example are illustrative and MUST be calibrated for the chosen skier. The example does not implement automatic tracking.
+- A constant 0.5 s offset is only a test assumption; not verified gate-crossing synchronization.
+- Different camera positions create parallax, so even a high-inlier homography may misplace the skier relative to gates.
+- Video A has a shorter duration. Output is silent, 5 fps by default, and requires local Python; Cloudflare Pages cannot run this Python pipeline server-side.
+
+## Run locally
+Install Python 3.10+ and `pip install opencv-python numpy`.
+From this folder:
+
+`python process.py --a 410_1923.mov --b 412_9330.mov --config config.example.json --output comparison.mp4`
+
+Place the original MOV files in this folder or supply full paths. The ZIP does NOT include the private input videos.
+
+## Calibrate skier B
+`skier_B_boxes` entries are `[B_video_time_seconds, x, y, width, height]` in the resized B frame specified by `width` and `height`. Add keyframes frequently, especially after camera pans. Select only the desired skier, avoiding gates and bystanders. The program interpolates boxes between keyframes. Validate the CSV and video visually before treating results as accurate.
 
 ## Cloudflare Pages
-Use GitHub repository `waynegouski/skivision-ai`, branch `main`, framework `None`, blank build command, build output directory `.` (repository root). Replace the existing four files with these four files via GitHub's upload interface. Cloudflare Pages should deploy automatically after commit.
-
-## Limits
-- Manual alignment only; automatic start-point matching and camera-switch handling are not implemented.
-- Videos must have similar camera framing for meaningful visual overlay.
-- Canvas stretches input video to 1280x720. Export requires MediaRecorder and WebM support.
-- Recording is silent. Long videos may consume substantial browser memory.
-- Test on desktop Edge/Chrome with short MP4 H.264 clips first.
+The included `index.html` is a static informational landing page only. Upload `index.html` to the GitHub Pages repository to display V5.1 project status. The actual video-processing pipeline requires local execution or a future backend (e.g. Cloudflare R2 + an external processing worker); it does not execute inside Pages.
