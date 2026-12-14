@@ -1,29 +1,25 @@
-# SkiVision AI V5.1: experimental single-course compositing
+# SkiVision AI V5.2 Free Browser Beta
 
-## What it does
-- Reads two local ski videos.
-- Estimates a per-frame background homography using ORB and RANSAC.
-- Keeps video A as the ONLY background, including gates.
-- Extracts skier B with OpenCV GrabCut from manually supplied, time-interpolated bounding boxes.
-- Warps skier B onto video A and writes an MP4 plus per-frame CSV.
-- If registration fails, displays A only rather than duplicating gates.
+A fully static website that can be hosted on Cloudflare Pages for free (subject to Cloudflare's free-tier terms). It runs locally in the browser and does not upload videos.
 
-## Limitations (important)
-- **Prototype, not robust AI person segmentation.** GrabCut may remove skis/poles or include snow, gates, or other skiers. The bounding boxes in the example are illustrative and MUST be calibrated for the chosen skier. The example does not implement automatic tracking.
-- A constant 0.5 s offset is only a test assumption; not verified gate-crossing synchronization.
-- Different camera positions create parallax, so even a high-inlier homography may misplace the skier relative to gates.
-- Video A has a shorter duration. Output is silent, 5 fps by default, and requires local Python; Cloudflare Pages cannot run this Python pipeline server-side.
+## Included features
+- Two local video uploads, manual start time synchronization.
+- Four-point projective matching of common gate/background landmarks.
+- Single background from video A, with only a manually outlined region of video B composited.
+- Synchronized preview and browser-based WebM recording.
+- No backend, third-party CDN, build command, or model download.
 
-## Run locally
-Install Python 3.10+ and `pip install opencv-python numpy`.
-From this folder:
+## Important limitations
+- This is **not** the same as the Python V5.1 OpenCV ORB/RANSAC + GrabCut pipeline.
+- Registration uses four manually chosen points, not automatic dynamic ORB tracking. The fixed transform can drift during camera pans.
+- Segmentation is a static polygon selected manually, not AI segmentation or moving-object tracking. It can include gates/snow inside the polygon and can lose the skier when the skier moves.
+- Perspective is approximated with a triangular mesh. Camera parallax can create errors.
+- WebM recording requires a compatible browser; no MP4 export or audio. Test short clips in desktop Chrome/Edge first.
 
-`python process.py --a 410_1923.mov --b 412_9330.mov --config config.example.json --output comparison.mp4`
+## Deployment
+1. Extract ZIP.
+2. In GitHub repo `waynegouski/skivision-ai`, use Add file > Upload files to upload `index.html`, `style.css`, `app.js`, and `README.md` to root of branch `main`.
+3. Existing Cloudflare Pages Git integration will build automatically if configured. Framework: None; build command blank; output directory `.` (repository root).
+4. Test `https://skivision-ai.pages.dev` after a successful production deployment.
 
-Place the original MOV files in this folder or supply full paths. The ZIP does NOT include the private input videos.
-
-## Calibrate skier B
-`skier_B_boxes` entries are `[B_video_time_seconds, x, y, width, height]` in the resized B frame specified by `width` and `height`. Add keyframes frequently, especially after camera pans. Select only the desired skier, avoiding gates and bystanders. The program interpolates boxes between keyframes. Validate the CSV and video visually before treating results as accurate.
-
-## Cloudflare Pages
-The included `index.html` is a static informational landing page only. Upload `index.html` to the GitHub Pages repository to display V5.1 project status. The actual video-processing pipeline requires local execution or a future backend (e.g. Cloudflare R2 + an external processing worker); it does not execute inside Pages.
+To preserve V4 while testing, use a separate branch or Cloudflare Pages preview deployment rather than overwriting main.
