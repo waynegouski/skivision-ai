@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),W=480,H=270;
 const A=document.createElement('video'),B=document.createElement('video');
 [A,B].forEach(v=>{v.muted=true;v.playsInline=true;v.preload='auto'});
-const ca=$('canvasA'),cb=$('canvasB'),out=$('output'),top=$('topOutput');
+const ca=$('canvasA'),cb=$('canvasB'),out=$('output'),topCanvas=$('topOutput');
 const ac=ca.getContext('2d',{willReadFrequently:true}),bc=cb.getContext('2d',{willReadFrequently:true}),oc=out.getContext('2d'),tc=top.getContext('2d');
 let worker=null,ready=false,pending=null,serial=0,playing=false,busy=false,urls=[null,null],lastFrame=null,success=0,failed=0,timeout=null,currentA=null,currentB=null;
 const status=s=>$('resultStatus').textContent=s,cvstatus=s=>$('cvState').textContent=s;
