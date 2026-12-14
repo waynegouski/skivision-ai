@@ -1,25 +1,23 @@
-# SkiVision AI V5.6.6 Player UI Beta
+# SkiVision AI V5.6.7 Gate Alignment Beta
 
-Based on the V5.6.5 reconstructed overlay source, preserving the OpenCV Worker and full-frame A/B compositing.
+## Baseline
+This is a direct modification of the locally available **V5.6.6 Player UI Beta** source. The player, upload indicators, timeline, independent A/B opacity sliders, 1280x720 canvas, WebM recording and Cloudflare Pages build setup are retained.
 
-## UI changes
-- OpenCV initialization indicator is a **green/red dot only** (with accessible hidden status text).
-- FPS uses a 5-30 FPS slider (step 5).
-- Both video A and B show staged **local loading** indicators. There is no network upload because videos remain local.
-- The selectable duration slider defaults to the maximum common usable duration after the selected A/B start times; automatic B start adjustment may shorten it.
-- A and B retain independent opacity sliders.
-- Removed A Only/B Only modes, opacity preset buttons, separate Play/Pause/Reset controls, and Stop Recording button.
-- Click or press Enter/Space on the composite canvas to play/pause. Drag the timeline slider to seek within analyzed composite frames.
-- One **Download WebM** button triggers browser canvas recording and automatically stops at the end of analyzed playback.
+## Gate/background alignment improvements
+- Mutual ORB matching (B->A and A->B), Lowe ratio threshold 0.76.
+- Spatially balanced feature selection using a 4x3 grid, at most 35 features per cell.
+- RANSAC homography validation: >=30 inliers, median reprojection error <=3.5 pixels at analysis resolution, x/y inlier coverage >=35%/28%.
+- Rejects extreme projective scale and invalid projected corners.
+- Keeps per-frame registration and the existing triangular-mesh warp rather than introducing stale transforms.
 
-## Critical limitations
-- **Full-length high-FPS processing is not guaranteed.** This version no longer imposes a fixed 90-frame cap, but it still caches every 1280x720 A/B canvas pair in browser memory. At 30 FPS, long runs can exhaust memory or crash. Start with short clips and test device capacity.
-- The frame slider seeks within *analyzed* frames, not raw video frames. The video canvas is not a native HTML video element; it behaves like a custom player.
-- WebM recording uses `canvas.captureStream()` and `MediaRecorder`, so duration and frame pacing are browser-dependent; verify the downloaded file.
-- First-frame auto alignment is a 0-2-second forward background search on B, not a verified automatic skiing-event start match.
-- ORB/RANSAC and full B background overlay are preserved; flags may still double due to camera parallax.
-- The two progress bars indicate local file selection/metadata/first-frame decoding stages, not network transfer percentages.
-- JavaScript syntax, HTML element IDs and ZIP integrity were checked. Cloudflare build and Firefox real-video tests have not been performed.
+## Important limitations
+- This matches **background features**, not identified gate poles. It can still align trees while leaving a gate offset due to parallax or different camera views.
+- Stricter matching can increase rejected frames. If quality degrades, compare with unmodified V5.6.6 on the exact same clips, timestamps, opacity and camera direction.
+- Full B video is still overlaid: duplicate gates are possible. No skier-only segmentation, auto gate-crossing synchronization or guaranteed full-duration export.
+- Syntax and ZIP integrity checks passed. Browser runtime and visual gate alignment have not been validated.
 
-## Deploy
-Extract all files, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Prefer a preview branch `v5.6.6-player-ui`; do not overwrite your working `main` until verified.
+## Deploy and test
+1. Keep a backup of V5.6.6 or use a GitHub preview branch (recommended). Upload all files, preserving `scripts/build.mjs`.
+2. Cloudflare Pages build command `npm run build`, output directory `dist`.
+3. Test single top-down view and single bottom-up view separately, using the same A/B clips and time offsets as V5.6.6.
+4. Inspect beginning, middle and end; compare gate-edge double images and number of successful/rejected frames. Use the opacity controls for diagnostic comparison.
