@@ -1,1 +1,1 @@
-{"name":"skivision-ai-v5-2-2","version":"5.2.2","private":true,"scripts":{"build":"node scripts/build.mjs"},"engines":{"node":">=18"}}
+{"name":"skivision-ai-v5-2-2","version":"5.2.3","private":true,"scripts":{"build":"node scripts/build.mjs"},"engines":{"node":">=18"}}

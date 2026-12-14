@@ -1,19 +1,20 @@
-# SkiVision AI V5.2.2 - Experimental automatic moving-object extraction
+# SkiVision AI V5.2.3 Tracking and Region Completion Beta
 
-## What it does
-- Keeps the frame-locked A/B video seeking and ORB/RANSAC registration architecture from V5.2.1c.
-- Estimates camera movement between consecutive B frames and compensates for it before calculating a motion mask.
-- Selects one plausible moving region with connected contours, using temporal proximity when available.
-- Maps only that region of B into A's background, with alpha compositing. B's complete snow slope and gates are never overlaid.
-- Supports browser WebM recording at processing speed, not original video speed.
+Built on V5.2.2's browser-based ORB/RANSAC registration and camera-compensated motion detection.
 
-## Limitations / not production-ready
-- **Motion segmentation is not semantic skier instance segmentation.** It can select another skier, a shadow, snow spray or moving gate edges, and can omit skis/poles. The first frame has no previous-frame reference, so A-only is expected.
-- If B camera moves rapidly, camera-compensated frame differencing can fail. Different camera positions create parallax.
-- Manual constant start-time offset remains; no gate-event auto synchronization.
-- OpenCV.js build must include ORB, BFMatcher, findHomography, findContours, warpPerspective and image morphology APIs.
-- Browser runtime and output accuracy have not yet been validated. Test on short videos before replacing a known-good production version.
-- The app is CPU-heavy and compute-paced, not 30 FPS real-time.
+## Improvements
+- Links motion detections to a previous target using position, velocity, and maximum jump distance.
+- Enlarges the selected region by 12 horizontal and 16 vertical pixels to reduce missing body/board pixels.
+- Uses a feathered alpha mask, and does not switch to a distant motion candidate when tracking is established.
+- Reports consecutive missed detections and avoids inserting an unverified B object. After five misses, tracking is reset.
+- Keeps A as the only full-frame snow course background. Supports WebM recording at processing speed.
 
-## Deployment
-Upload extracted files to a GitHub test branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. If deploying directly to `main`, back up the known-good V5.2.1c commit first, because automatic production deployment will replace the live site.
+## Important limitations
+- **This is NOT semantic skier recognition or accurate person segmentation.** It is a motion-region tracker with a soft rectangular crop. It may include snow or gates, omit poles/skis, and select the wrong object on first acquisition or after reset.
+- It does not hallucinate a skier during missing detections. B may still disappear when confidence is insufficient.
+- Constant manual B time offset remains; no gate-event time alignment.
+- Browser execution is not validated yet. The included code passed JavaScript syntax and ZIP checks only.
+- Full fidelity and robust multi-camera skiing comparison will require a stronger skier segmentation/tracking model and explicit validation.
+
+## Deploy
+Extract all files, preserving `scripts/build.mjs`. Cloudflare Pages settings: build command `npm run build`, output directory `dist`. Prefer a preview branch. If updating `main`, back up the last working commit first. Test with `410_1923.mov` and `412_9330.mov` before treating the build as usable.

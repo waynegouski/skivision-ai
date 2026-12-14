@@ -1,6 +1,6 @@
 'use strict';
 // SkiVision 5.2.2 experimental: ORB background registration + camera-compensated motion mask.
-let cvInstance=null,previousB=null,previousGray=null,previousKp=null,previousDes=null,previousTarget=null;
+let cvInstance=null,previousB=null,previousGray=null,previousKp=null,previousDes=null,previousTarget=null,previousVelocity=[0,0],lostFrames=0;
 const progress=(stage,message='')=>self.postMessage({type:'progress',stage,message});
 const text=e=>String(e?.message||e);
 function initLib(lib){if(cvInstance||!lib||typeof lib.Mat!=='function')return;const required=['ORB','BFMatcher','findHomography','warpPerspective','absdiff','threshold','findContours'];const missing=required.filter(k=>typeof lib[k]!=='function');if(missing.length){self.postMessage({type:'error',message:'OpenCV.js 缺少 API: '+missing.join(', ')});return}cvInstance=lib;self.postMessage({type:'ready'})}
@@ -17,8 +17,44 @@ if(previousGray&&previousDes&&!previousDes.empty()){
  const kernel=cv.Mat.ones(3,3,cv.CV_8U);keep.push(kernel);cv.morphologyEx(binary,binary,cv.MORPH_OPEN,kernel);cv.dilate(binary,binary,kernel);
  cv.findContours(binary,contours,hierarchy,cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE);
  let best=null,bestScore=-1;
- for(let i=0;i<contours.size();i++){const c=contours.get(i);try{const r=cv.boundingRect(c),area=cv.contourArea(c);if(area<15||area>6000||r.width>125||r.height>140||r.x<2||r.y<2||r.x+r.width>w-2||r.y+r.height>h-2)continue;const cx=r.x+r.width/2,cy=r.y+r.height/2;const dist=previousTarget?Math.hypot(cx-previousTarget[0],cy-previousTarget[1]):0;const score=area-Math.max(0,dist-50)*8;if(score>bestScore){bestScore=score;best={index:i,cx,cy}}}finally{c.delete()}}
- if(best){const selected=cv.Mat.zeros(h,w,cv.CV_8UC1);keep.push(selected);cv.drawContours(selected,contours,best.index,new cv.Scalar(255),-1);cv.GaussianBlur(selected,selected,new cv.Size(5,5),0);motionPixels=cv.countNonZero(selected);previousTarget=[best.cx,best.cy];const warpedB=new cv.Mat(),warpedMask=new cv.Mat();keep.push(warpedB,warpedMask);cv.warpPerspective(bb,warpedB,reg.h,new cv.Size(w,h));cv.warpPerspective(selected,warpedMask,reg.h,new cv.Size(w,h));const src=warpedB.data,alpha=warpedMask.data,arr=new Uint8Array(w*h*4);for(let i=0;i<w*h;i++){const k=i*4;arr[k]=src[k];arr[k+1]=src[k+1];arr[k+2]=src[k+2];arr[k+3]=alpha[i]}overlay=arr.buffer;reason='实验性运动目标提取';}else reason='未找到可信运动目标';
+ const predicted=previousTarget?[previousTarget[0]+previousVelocity[0],previousTarget[1]+previousVelocity[1]]:null;
+ for(let i=0;i<contours.size();i++){
+  const c=contours.get(i);
+  try{
+   const r=cv.boundingRect(c),area=cv.contourArea(c);
+   if(area<8||area>8500||r.width>145||r.height>165||r.x<2||r.y<2||r.x+r.width>w-2||r.y+r.height>h-2)continue;
+   const cx=r.x+r.width/2,cy=r.y+r.height/2;
+   const dist=predicted?Math.hypot(cx-predicted[0],cy-predicted[1]):0;
+   // Reject distant detections once the track is established; otherwise do not switch skiers.
+   if(predicted&&dist>Math.min(95,45+lostFrames*12))continue;
+   const score=area-(predicted?dist*7:0);
+   if(score>bestScore){bestScore=score;best={index:i,cx,cy,rect:r,area}}
+  }finally{c.delete()}
+ }
+ if(best){
+  const selected=cv.Mat.zeros(h,w,cv.CV_8UC1);keep.push(selected);
+  cv.drawContours(selected,contours,best.index,new cv.Scalar(255),-1);
+  // Expand the detected region to recover low-contrast body/board pixels.
+  const box=best.rect,padX=12,padY=16;
+  const left=Math.max(0,box.x-padX),top=Math.max(0,box.y-padY),right=Math.min(w,box.x+box.width+padX),bottom=Math.min(h,box.y+box.height+padY);
+  const expanded=cv.Mat.zeros(h,w,cv.CV_8UC1);keep.push(expanded);
+  cv.rectangle(expanded,new cv.Point(left,top),new cv.Point(right,bottom),new cv.Scalar(255),-1);
+  // Soft bounding region is intentionally conservative; it can still include snow.
+  cv.GaussianBlur(expanded,expanded,new cv.Size(9,9),0);
+  motionPixels=cv.countNonZero(expanded);
+  if(previousTarget){previousVelocity=[Math.max(-35,Math.min(35,best.cx-previousTarget[0])),Math.max(-35,Math.min(35,best.cy-previousTarget[1]))]}
+  previousTarget=[best.cx,best.cy];lostFrames=0;
+  const warpedB=new cv.Mat(),warpedMask=new cv.Mat();keep.push(warpedB,warpedMask);
+  cv.warpPerspective(bb,warpedB,reg.h,new cv.Size(w,h));cv.warpPerspective(expanded,warpedMask,reg.h,new cv.Size(w,h));
+  const src=warpedB.data,alpha=warpedMask.data,arr=new Uint8Array(w*h*4);
+  for(let i=0;i<w*h;i++){const k=i*4;arr[k]=src[k];arr[k+1]=src[k+1];arr[k+2]=src[k+2];arr[k+3]=alpha[i]}
+  overlay=arr.buffer;reason='目标区域已关联（含边缘扩展）';
+ }else{
+  lostFrames++;
+  reason='本帧目标丢失 '+lostFrames+' 次；未合成 B，防止误选其他人';
+  if(lostFrames>4){previousTarget=null;previousVelocity=[0,0]}
+ }
+
  }else reason='相邻 B 帧背景配准失败';}
  // Preserve independent copies for next iteration; delete old state safely.
  previousB?.delete();previousGray?.delete();previousKp?.delete();previousDes?.delete();previousB=bb.clone();previousGray=bg.clone();previousKp=kb;previousDes=db;keep.splice(keep.indexOf(kb),1);keep.splice(keep.indexOf(db),1);
