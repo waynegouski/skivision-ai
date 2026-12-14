@@ -1,40 +1,34 @@
 'use strict';
-const $=id=>document.getElementById(id),W=640,H=360,A=document.createElement('video'),B=document.createElement('video');
+const $=id=>document.getElementById(id),W=480,H=270;
+const A=document.createElement('video'),B=document.createElement('video');
 [A,B].forEach(v=>{v.muted=true;v.playsInline=true;v.preload='auto'});
-const ca=$('canvasA'),cb=$('canvasB'),result=$('result'),ra=ca.getContext('2d'),rb=cb.getContext('2d'),ctx=result.getContext('2d');
-let cvlib=null,playing=false,matching=false,transform=null,person=null,urls=[null,null],lastMatch=0,recorder=null,chunks=[];
-const say=s=>$('status').textContent=s,report=s=>$('matchInfo').textContent=s,cvstatus=s=>$('cvStatus').textContent=s;
-const diagnostics=[];function log(s){diagnostics.push(s);$('details').textContent=diagnostics.slice(-12).join('\n')}
-const sources=['https://docs.opencv.org/4.x/opencv.js','https://docs.opencv.org/4.12.0/opencv.js'];
-async function readyCV(value){let lib=value;if(lib&&typeof lib.then==='function')lib=await lib;if(!lib||typeof lib.Mat!=='function')throw Error('cv 对象尚未初始化');return lib}
-async function loadCV(){cvlib=null;$('match').disabled=true;cvstatus('正在下载并初始化 OpenCV.js...');let errors=[];
- for(const src of sources){try{log('加载: '+src);const loaded=await new Promise((resolve,reject)=>{let s=document.createElement('script');s.src=src;s.async=true;let timer=setTimeout(()=>{s.remove();reject(Error('下载超时（30秒）'))},30000);s.onload=()=>{clearTimeout(timer);resolve(window.cv)};s.onerror=()=>{clearTimeout(timer);s.remove();reject(Error('网络或脚本加载失败'))};document.head.appendChild(s)});
- let lib=await Promise.race([readyCV(loaded),new Promise((_,reject)=>setTimeout(()=>reject(Error('WASM 初始化超时')),30000))]);cvlib=lib;window.cv=lib;let missing=['ORB','BFMatcher','findHomography','imread','matFromArray'].filter(k=>typeof lib[k]!=='function');
- if(missing.length){cvstatus('OpenCV.js 已加载，但自动匹配接口不可用');log('缺少 API: '+missing.join(', '));return}
- $('match').disabled=false;cvstatus('✅ OpenCV.js 初始化完成，ORB/RANSAC 接口可用');log('OpenCV 版本: '+(lib.getBuildInformation?'可读取构建信息':'未知'));return
- }catch(e){errors.push(src+': '+e.message);log('失败: '+e.message)}}cvstatus('❌ OpenCV.js 加载失败。请检查网络和下方诊断信息。');log(errors.join('\n'))}
-$('retry').onclick=loadCV;$('test').onclick=()=>{log('cv类型: '+typeof window.cv);log('Mat: '+typeof (cvlib&&cvlib.Mat));log('ORB: '+typeof (cvlib&&cvlib.ORB));log('findHomography: '+typeof (cvlib&&cvlib.findHomography))};
-function times(){if(!Number.isFinite(A.duration)||!Number.isFinite(B.duration)){say('请先加载两段视频');return null}let t=[Number($('aStart').value),Number($('bStart').value)];if(t.some((x,i)=>!Number.isFinite(x)||x<0||x>=[A.duration,B.duration][i])){say('起点时间不合法');return null}return t}
-function seek(v,t){return new Promise(resolve=>{if(Math.abs(v.currentTime-t)<.04)return resolve();const done=()=>{v.removeEventListener('seeked',done);resolve()};v.addEventListener('seeked',done,{once:true});v.currentTime=t;setTimeout(done,1500)})}
-function refresh(){ra.clearRect(0,0,W,H);rb.clearRect(0,0,W,H);if(A.readyState>=2)ra.drawImage(A,0,0,W,H);if(B.readyState>=2)rb.drawImage(B,0,0,W,H);if(person){rb.strokeStyle='#ffb34e';rb.lineWidth=3;rb.strokeRect(person.x,person.y,person.w,person.h)}}
-function upload(input,v,i){input.addEventListener('change',()=>{let f=input.files[0];if(!f)return;if(urls[i])URL.revokeObjectURL(urls[i]);urls[i]=URL.createObjectURL(f);v.src=urls[i];v.load();playing=false;transform=null;v.onloadeddata=()=>{refresh();say('视频已加载，可自动匹配。')};v.onerror=()=>say('视频解码失败，请使用 H.264 MP4。')})}
-upload($('aFile'),A,0);upload($('bFile'),B,1);
-cb.addEventListener('click',e=>{let r=cb.getBoundingClientRect(),x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height,w=Math.min(300,Math.max(10,Number($('boxW').value)||55)),h=Math.min(300,Math.max(10,Number($('boxH').value)||85));person={x:Math.max(0,x-w/2),y:Math.max(0,y-h/2),w,h};$('personInfo').textContent='已选择人物区域（静态矩形，不自动跟踪）';refresh()});
-function match(){if(!cvlib){report('OpenCV 尚未准备好');return false}if(A.readyState<2||B.readyState<2)return false;
- const cv=cvlib,resources=[];let next=null;
- try{refresh();let aa=cv.imread(ca),bb=cv.imread(cb);resources.push(aa,bb);let ga=new cv.Mat(),gb=new cv.Mat();resources.push(ga,gb);cv.cvtColor(aa,ga,cv.COLOR_RGBA2GRAY);cv.cvtColor(bb,gb,cv.COLOR_RGBA2GRAY);
- let orb=new cv.ORB(1800),ka=new cv.KeyPointVector(),kb=new cv.KeyPointVector(),da=new cv.Mat(),db=new cv.Mat(),empty=new cv.Mat();resources.push(orb,ka,kb,da,db,empty);orb.detectAndCompute(ga,empty,ka,da);orb.detectAndCompute(gb,empty,kb,db);if(da.empty()||db.empty())throw Error('画面特征不足');
- let bf=new cv.BFMatcher(cv.NORM_HAMMING,false),knn=new cv.DMatchVectorVector();resources.push(bf,knn);bf.knnMatch(db,da,knn,2);let src=[],dst=[];
- for(let i=0;i<knn.size();i++){let pair=knn.get(i);try{if(pair.size()>=2){let m=pair.get(0),n=pair.get(1);if(m.distance<.72*n.distance){let p=kb.get(m.queryIdx).pt,q=ka.get(m.trainIdx).pt;src.push(p.x,p.y);dst.push(q.x,q.y)}}}finally{pair.delete()}}
- if(src.length<40)throw Error('匹配点不足');let from=cv.matFromArray(src.length/2,1,cv.CV_32FC2,src),to=cv.matFromArray(dst.length/2,1,cv.CV_32FC2,dst),mask=new cv.Mat();resources.push(from,to,mask);let hom=cv.findHomography(from,to,cv.RANSAC,4,mask);resources.push(hom);if(hom.empty())throw Error('RANSAC 未找到变换');let count=cv.countNonZero(mask);if(count<25)throw Error('有效内点少于25');let vals=Array.from(hom.data64F);if(vals.length!==9||vals.some(x=>!Number.isFinite(x)))throw Error('变换矩阵异常');next=vals;transform=next;report(`自动匹配成功：${count} 个内点`);return true
- }catch(e){transform=null;report('自动匹配失败，当前仅显示 A：'+e.message);log('匹配异常: '+e.message);return false}finally{resources.reverse().forEach(m=>{try{m.delete()}catch(e){}})}}
-function project(x,y){let h=transform,d=h[6]*x+h[7]*y+h[8];if(Math.abs(d)<.001)return null;return [(h[0]*x+h[1]*y+h[2])/d,(h[3]*x+h[4]*y+h[5])/d]}
-function composite(){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);if(A.readyState>=2)ctx.drawImage(A,0,0,W,H);if(!transform||!person||B.readyState<2)return;let p=person,x=p.x,y=p.y,w=p.w,h=p.h,s=[project(x,y),project(x+w,y),project(x,y+h)];if(s.some(v=>!v))return;let [u,v,z]=s;ctx.save();ctx.beginPath();let corners=[[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(q=>project(...q));if(corners.some(q=>!q)){ctx.restore();return}corners.forEach((q,i)=>i?ctx.lineTo(...q):ctx.moveTo(...q));ctx.closePath();ctx.clip();ctx.setTransform((v[0]-u[0])/w,(v[1]-u[1])/w,(z[0]-u[0])/h,(z[1]-u[1])/h,u[0],u[1]);ctx.drawImage(B,0,0,W,H);ctx.restore()}
-async function reset(){let t=times();if(!t)return;playing=false;A.pause();B.pause();await Promise.all([seek(A,t[0]),seek(B,t[1])]);refresh();if(cvlib)match();composite()}
-$('reset').onclick=reset;$('match').onclick=match;
-$('play').onclick=async()=>{if(!times())return;if(!transform&&cvlib)match();try{await Promise.all([A.play(),B.play()]);playing=true;say('正在同步预览')}catch(e){say('播放失败: '+e.message)}};
-$('pause').onclick=()=>{playing=false;A.pause();B.pause();say('已暂停')};
-function tick(t){if(playing&&t-lastMatch>600&&!matching){matching=true;try{let tt=times();if(tt){let desired=tt[1]+A.currentTime-tt[0];if(desired>=0&&desired<B.duration&&Math.abs(B.currentTime-desired)>.3)B.currentTime=desired}if(cvlib)match()}finally{matching=false;lastMatch=t}if(A.ended||B.ended){playing=false;A.pause();B.pause()}}composite();requestAnimationFrame(tick)}requestAnimationFrame(tick);
-$('record').onclick=async()=>{if(recorder)return;if(!transform||!person){say('请先自动匹配并选择 B 的人物区域');return}if(!result.captureStream||typeof MediaRecorder==='undefined'){say('浏览器不支持录制');return}let mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));if(!mime){say('不支持 WebM 编码');return}await reset();let stream=result.captureStream(25);chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime});recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=()=>{let url=URL.createObjectURL(new Blob(chunks,{type:mime})),link=document.createElement('a');link.href=url;link.download='SkiVision_V5_2_OpenCV_Fix.webm';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);stream.getTracks().forEach(t=>t.stop());recorder=null;say('已尝试下载 WebM')};recorder.start(500);$('play').click();say('正在录制')};
-$('stop').onclick=()=>{if(recorder&&recorder.state!=='inactive')recorder.stop();playing=false;A.pause();B.pause()};
-loadCV();
+const ca=$('canvasA'),cb=$('canvasB'),out=$('output');
+const cA=ca.getContext('2d',{willReadFrequently:true}),cB=cb.getContext('2d',{willReadFrequently:true}),co=out.getContext('2d');
+let worker=null,ready=false,busy=false,playing=false,requestId=0,latestId=0,lastRequest=0,lastWarp=null,urls=[null,null],success=0,failed=0,deadline=null,videoGeneration=0;
+const status=s=>$('resultStatus').textContent=s,cvState=s=>$('cvState').textContent=s;
+function updateButtons(){$('play').disabled=!(ready&&Number.isFinite(A.duration)&&Number.isFinite(B.duration));$('single').disabled=!ready}
+function resetStats(){success=failed=0;lastWarp=null;$('success').textContent='0';$('failed').textContent='0';$('inliers').textContent='-';$('candidates').textContent='-';$('quality').textContent='未测试'}
+function stopWorker(){if(worker){worker.terminate();worker=null}if(deadline){clearTimeout(deadline);deadline=null}ready=busy=false;lastWarp=null;updateButtons()}
+function startWorker(){stopWorker();cvState('后台加载 OpenCV.js...');$('stage').textContent='';const w=new Worker('./opencv-worker.js');worker=w;
+ w.onmessage=e=>{if(worker!==w)return;const m=e.data;
+ if(m.type==='progress'){$('stage').textContent=m.stage+': '+(m.message||'')}
+ else if(m.type==='ready'){ready=true;clearTimeout(deadline);deadline=null;cvState('✅ OpenCV Worker 已初始化，ORB/RANSAC 可用');updateButtons()}
+ else if(m.type==='error'){clearTimeout(deadline);deadline=null;cvState('❌ Worker 错误');$('stage').textContent=m.message||'未知错误';busy=false;updateButtons()}
+ else if(m.type==='result'){if(m.id!==latestId)return;busy=false;if(m.ok){success++;lastWarp=new ImageData(new Uint8ClampedArray(m.rgba),W,H);$('quality').textContent='已配准';$('inliers').textContent=m.inliers;$('candidates').textContent=m.candidates;status(`动态匹配成功：${m.inliers} 个内点 / ${m.candidates} 个候选点`)}else{failed++;lastWarp=null;$('quality').textContent='失败';status('匹配失败，回退到 A：'+m.reason)}$('success').textContent=success;$('failed').textContent=failed;render()}}
+ w.onerror=e=>{cvState('❌ Worker 脚本错误');$('stage').textContent=e.message||'请检查控制台';busy=false};
+ deadline=setTimeout(()=>{if(worker===w&&!ready){cvState('❌ Worker 初始化超时（60秒）');$('stage').textContent='检查本地 vendor/opencv.js 或 ORB API';stopWorker()}},60000)}
+$('restart').onclick=startWorker;
+function upload(input,v,i){input.addEventListener('change',()=>{const f=input.files?.[0];if(!f)return;if(urls[i])URL.revokeObjectURL(urls[i]);urls[i]=URL.createObjectURL(f);v.src=urls[i];v.load();playing=false;A.pause();B.pause();videoGeneration++;resetStats();v.onloadedmetadata=()=>{updateButtons();status('视频已加载，请点击连续自动配准。')};v.onerror=()=>status('视频解码失败，建议使用 H.264 MP4。')})}
+upload($('fileA'),A,0);upload($('fileB'),B,1);
+function settings(){if(!Number.isFinite(A.duration)||!Number.isFinite(B.duration)){status('请先上传视频');return null}let x=Number($('startA').value),y=Number($('startB').value);if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=A.duration||y>=B.duration){status('起点必须在视频时长范围内');return null}let interval=Math.max(300,Math.min(3000,Number($('interval').value)||700)),min=Math.max(15,Math.min(150,Number($('minInliers').value)||30));return {x,y,interval,min}}
+function seek(v,t){return new Promise(resolve=>{if(Math.abs(v.currentTime-t)<.04)return resolve();const done=()=>{v.removeEventListener('seeked',done);resolve()};v.addEventListener('seeked',done,{once:true});v.currentTime=t;setTimeout(done,1600)})}
+function drawFrames(){if(A.readyState>=2)cA.drawImage(A,0,0,W,H);if(B.readyState>=2)cB.drawImage(B,0,0,W,H)}
+function render(){drawFrames();co.clearRect(0,0,W,H);if(A.readyState>=2)co.drawImage(A,0,0,W,H);if(lastWarp){let temp=document.createElement('canvas');temp.width=W;temp.height=H;temp.getContext('2d').putImageData(lastWarp,0,0);co.globalAlpha=.5;co.drawImage(temp,0,0);co.globalAlpha=1}}
+function requestMatch(s){if(!ready||busy||A.readyState<2||B.readyState<2)return;drawFrames();const a=cA.getImageData(0,0,W,H),b=cB.getImageData(0,0,W,H);busy=true;latestId=++requestId;worker.postMessage({type:'match',id:latestId,a:a.data.buffer,b:b.data.buffer,width:W,height:H,minInliers:s.min},[a.data.buffer,b.data.buffer])}
+$('single').onclick=()=>{const s=settings();if(s)requestMatch(s)};
+$('reset').onclick=async()=>{const s=settings();if(!s)return;playing=false;A.pause();B.pause();videoGeneration++;busy=false;resetStats();await Promise.all([seek(A,s.x),seek(B,s.y)]);render();status('已回到起点')};
+$('play').onclick=async()=>{const s=settings();if(!s||!ready)return;try{if(A.ended||B.ended)await $('reset').onclick();await Promise.all([A.play(),B.play()]);playing=true;lastRequest=0;status('连续动态配准运行中')}catch(e){status('视频播放失败：'+e.message)}};
+$('pause').onclick=()=>{playing=false;A.pause();B.pause();status('已暂停')};
+function tick(t){const s=settingsSilent();if(playing&&s){if(A.ended||B.ended){playing=false;A.pause();B.pause();status('播放结束')}else{const desired=s.y+A.currentTime-s.x;if(desired>=0&&desired<B.duration&&Math.abs(B.currentTime-desired)>.25){B.currentTime=desired}if(t-lastRequest>=s.interval&&!busy){requestMatch(s);lastRequest=t}}}render();requestAnimationFrame(tick)}
+function settingsSilent(){if(!Number.isFinite(A.duration)||!Number.isFinite(B.duration))return null;const x=Number($('startA').value),y=Number($('startB').value);if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=A.duration||y>=B.duration)return null;return {x,y,interval:Math.max(300,Math.min(3000,Number($('interval').value)||700)),min:Math.max(15,Math.min(150,Number($('minInliers').value)||30))}}
+requestAnimationFrame(tick);startWorker();
