@@ -1,22 +1,21 @@
-# SkiVision AI V5.6.2 Dynamic Fusion Beta
+# SkiVision AI V5.6.3 Dynamic Full-Video Overlay Test
 
-## What this version ACTUALLY implements
-- A deployable Cloudflare Pages browser prototype accepting TWO videos.
-- Frame-paired ORB/RANSAC registration of B to A using OpenCV.js in a Worker.
-- Dynamic per-frame background fusion where registered A/B pixels agree; fallback to A where registration fails.
-- A translucent visualization of high-difference areas as *foreground candidates*. This is NOT yet a trustworthy A/B skier layer separation.
-- Cached sampled frames for preview and experimental WebM recording.
+This is a standalone Cloudflare Pages beta to test the user's preferred **full-video overlay**, not person segmentation.
 
-## Not implemented yet
-- Separate reliable skier A and B masks, skis/poles/snow spray extraction.
-- True removal of both skiers to obtain a guaranteed clean course. Difference areas can contain shadows, flags, parallax and skiers; this beta does not pretend otherwise.
-- Auto gate-event time synchronization, full-length streaming encoding or 25 FPS HD rendering.
+- Video A is drawn opaque at 1280x720.
+- Every sampled A/B pair is registered with OpenCV.js ORB + RANSAC, and B is warped to A using a triangular projective mesh.
+- B opacity slider 0-100%, with presets 70%, 85%, 100%. Default 70%.
+- Precompute frames, then preview and optionally record WebM. Frame stepping allows inspection.
+- No MediaPipe/YOLO model; no person segmentation. This retains all of B, including its gates, snow and skier. **Double gates and ghosting may occur** if registration or parallax is imperfect.
+- Manual A/B start offset remains. Default 0.5 seconds is only a test assumption.
+- Limited test duration (1-15 seconds) and 5/10/15 FPS to manage browser memory; not full-length guaranteed.
+- OpenCV.js is fetched at Cloudflare BUILD time, then hosted from the same Pages domain.
 
-## Deployment
-Upload extracted files preserving `scripts/build.mjs` to GitHub `waynegouski/skivision-ai`. Cloudflare Pages build command `npm run build`, output directory `dist`. Use a preview branch first; `main` automatically deploys to production.
+## Deploy
+Extract all files, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Use a preview branch first. If you deploy to `main`, it replaces the live site.
 
 ## Suggested test
-Use `410_1923.mov` and `412_9330.mov`, A=0, B=0.5, duration=3s, FPS=5. Confirm that dynamic A/B frame pairs are being processed, count accepted alignments, inspect whether flags are ghosted. Do NOT evaluate skier extraction from this prototype as if it were finished.
+Upload `410_1923.mov` and `412_9330.mov`, A=0, B=0.5, duration=5 seconds, 5 FPS. Compare B opacity at 70/85/100 and inspect double gates. Increase duration only after confirming browser memory and registration quality.
 
-## Verification
-JavaScript syntax and ZIP integrity were checked. Cloudflare build and Firefox end-to-end execution are unverified.
+## Validation status
+JavaScript syntax and ZIP integrity checked. No live Firefox/Cloudflare end-to-end verification yet.

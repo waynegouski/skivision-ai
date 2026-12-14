@@ -1,1 +1,1 @@
-{"name":"skivision-ai-v5-6-2-dynamic","version":"5.6.2","private":true,"scripts":{"build":"node scripts/build.mjs"},"engines":{"node":">=18"}}
+{"name":"skivision-ai-v5-5-3-overlay","version":"5.6.3","private":true,"scripts":{"build":"node scripts/build.mjs"},"engines":{"node":">=18"}}
