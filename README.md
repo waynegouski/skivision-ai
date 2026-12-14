@@ -1,22 +1,28 @@
-# SkiVision AI V5.4.1 corrected precompute beta
+# SkiVision AI V5.4.2a HD Rendering Beta
 
-This is a NEW source package with an explicit V5.4.1 label in index.html and package.json.
+This is the FIRST implementation stage of the V5.4.2 plan, focused on fixing blurry output.
 
-## Fixes
-- Every output frame at the selected FPS (10, 15 or 25) is independently decoded, segmented, registered, composited, and cached before playback.
-- Playback uses only cached complete composite frames, not live A video mixed with stale B masks.
-- No sparse-keyframe crossfade or ghosted double-exposure interpolation.
-- Playback/pause uses the output frame index and a monotonic clock. Final frame stays visible.
-- Analysis progress and separate A/B load states are visible.
-- WebM recording runs at the selected output FPS, without running AI during playback.
+## Implemented
+- 1280x720 output canvas and full-resolution sampling of video A; do not upscale the old 480x270 composite.
+- 640x360 ORB/RANSAC and MediaPipe analysis. Converts the low-res homography to HD coordinates with S H S^-1 (S=diag(2,2,1)).
+- Uses the full-resolution B source when applying the AI mask, then transforms only B's masked pixels onto A.
+- Precomputes output frames and plays without AI inference. WebM export is experimental.
+- MediaPipe dependency pinned to the published npm version 0.10.35, avoiding the prior ETARGET 0.10.22 error.
 
-## Honest limitations
-- This is compute- and memory-intensive. Analysis is capped at five seconds and 480x270. At 25 FPS a 5-second run stores 126 canvases and may require substantial memory. Start with 3 seconds at 10 FPS.
-- No promise of real-time 30 FPS; 10/15/25 FPS are explicit selectable targets. Actual display/recording rate depends on browser and hardware.
-- MediaPipe Selfie Segmenter is not skier-specific; distant skiers, skis and poles may be missing. No automatic gate-event time alignment.
-- Every output frame is processed independently, so a failed segmentation/registration may still cause a skier to disappear for that frame. This is preferable to reusing stale data, but visual continuity is not guaranteed.
-- Cloudflare Pages build needs npm install and downloads OpenCV.js and the segmentation model at BUILD time. All assets are same-origin at runtime.
-- Syntax and ZIP integrity checks completed; actual Firefox/Edge end-to-end execution has NOT been validated.
+## NOT implemented yet
+- V5.4.2b: reliable skier-specific cross-frame tracking and missing-mask recovery.
+- V5.4.2c: full-duration segment-by-segment encoding, with timestamps/tracking preserved across segments.
+- Automatic gate-event synchronization.
+
+## Important limitations
+- Analysis is limited to 5 seconds, default 3 seconds at 10 FPS. 1280x720 frames can consume substantial browser memory.
+- The generic selfie segmentation model may omit distant skiers, skis, poles, or include other people.
+- Output from B has no more detail than its original 960x544 recording.
+- The perspective warp uses a piecewise-affine mesh approximation and may show seams. Different camera positions cause parallax.
+- Code passed syntax and archive checks; Cloudflare build and browser end-to-end processing remain unverified.
 
 ## Deployment
-Upload all extracted files, preserving scripts/build.mjs. Cloudflare Pages build command: `npm run build`, output directory: `dist`. Use a preview branch first; the user's existing main branch deploys to production automatically.
+Upload all extracted files to GitHub, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Strongly prefer a preview branch because the user's `main` branch deploys to production.
+
+## Test
+Upload `410_1923.mov` and `412_9330.mov`. Use A=0, B=0.5, duration=3s, FPS=10, confidence=0.55. Check that the snow and gates from A are visibly sharper than V5.4.1. This does not yet guarantee stable B visibility or full-video output.
