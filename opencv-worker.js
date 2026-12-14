@@ -13,8 +13,8 @@ function start(){try{progress('script','加载本站 OpenCV.js');const module=se
  if(!cvInstance&&lib&&typeof lib.Mat==='function')initialized(lib);
  if(!cvInstance&&lib&&typeof lib.then==='function'){progress('thenable','注册回调，不使用 await');lib.then(()=>{progress('then-callback','Module.then 触发');initialized(lib)})}
  }catch(e){self.postMessage({type:'error',message:errorText(e)})}}
-self.onmessage=e=>{if(e.data?.type!=='match')return;const {a,b,width:w,height:h,id,minInliers=30}=e.data,cv=cvInstance,objects=[];
- if(!cv){self.postMessage({type:'result',id,ok:false,reason:'OpenCV 尚未初始化'});return}
+self.onmessage=e=>{if(e.data?.type!=='match')return;const {a,b,width:w,height:h,id,generation,minInliers=30}=e.data,cv=cvInstance,objects=[];
+ if(!cv){self.postMessage({type:'result',id,generation,ok:false,reason:'OpenCV 尚未初始化'});return}
  try{
  const aa=cv.matFromArray(h,w,cv.CV_8UC4,Array.from(new Uint8Array(a))),bb=cv.matFromArray(h,w,cv.CV_8UC4,Array.from(new Uint8Array(b)));objects.push(aa,bb);
  const ga=new cv.Mat(),gb=new cv.Mat();objects.push(ga,gb);cv.cvtColor(aa,ga,cv.COLOR_RGBA2GRAY);cv.cvtColor(bb,gb,cv.COLOR_RGBA2GRAY);
@@ -41,7 +41,7 @@ self.onmessage=e=>{if(e.data?.type!=='match')return;const {a,b,width:w,height:h,
  if(!errors.length)throw Error('无法计算重投影误差');
  errors.sort((a,b)=>a-b);const median=errors[Math.floor(errors.length/2)];
  if(median>4)throw Error('中位重投影误差过高: '+median.toFixed(2)+'px');
- self.postMessage({type:'result',id,ok:true,inliers,candidates:src.length/2,H:vals,medianError:median,maxError:maxErr});
- }catch(err){self.postMessage({type:'result',id,ok:false,reason:errorText(err)})}
+ self.postMessage({type:'result',id,generation,ok:true,inliers,candidates:src.length/2,H:vals,medianError:median,maxError:maxErr});
+ }catch(err){self.postMessage({type:'result',id,generation,ok:false,reason:errorText(err)})}
  finally{objects.reverse().forEach(x=>{try{x.delete()}catch(e){}})}
 };start();

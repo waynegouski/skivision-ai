@@ -1,24 +1,20 @@
-# SkiVision AI V5.2.1a: current-frame registration preview
+# SkiVision AI V5.2.1b Stable Registration (preview diagnostic)
 
-This is an experimental browser diagnostic build based on V5.2.1.
+## Changes from V5.2.1a
+1. Large registration preview at the top, with freeze, 0.5-second forward/backward stepping.
+2. Pause and playback end preserve a snapshot of the last composited frame rather than hiding B due to `!playing`.
+3. Faster default ORB refresh interval (300 ms), with transform age limit 1 second, RANSAC median reprojection error check, jump rejection, and per-video-generation stale result rejection.
+4. Current B video frame is transformed using the last valid homography, instead of reusing an old warped frame.
 
-## Fixes
-- Worker returns a 3x3 homography and median RANSAC reprojection error, not an already-warped old video frame.
-- The browser applies the last valid homography to the CURRENT video B frame using a piecewise-affine mesh approximation.
-- A result expires after 1 second. A failed match or a large transform jump falls back to video A only.
-- A median reprojection error over 4 pixels rejects the match. A 95-pixel maximum corner/center jump is an initial safeguard.
-- Keeps callback-based OpenCV.js Worker initialization and local Cloudflare Pages hosting.
-
-## Important limitations
-- This is NOT yet gate-event-based temporal synchronization. A constant time offset can still cause different camera viewpoints in the middle of a run.
-- A 3x3 homography is not exact for different camera positions and snow slope parallax. Even correct ORB/RANSAC matches may not align every gate.
-- The browser mesh approximates a projective warp. It may have seams and edge artifacts.
-- This is a full-frame diagnostic overlay, NOT a two-skier single-background final composite.
-- No person segmentation, auto tracking or final video export.
-- This package passed syntax and archive checks, not end-to-end Firefox validation.
+## Honest limitations
+- The matching algorithm remains ORB + RANSAC; **optical flow tracking is not implemented** in this build. Faster ORB refresh may increase CPU usage.
+- The static time offset is not automatic gate-event synchronization. Two cameras following skiers differently can still show different gates in the middle, despite good registration.
+- The canvas uses a triangular affine mesh approximation of the homography, which can show seams.
+- The output is a full-frame diagnostic overlay, not the final single-background two-skier composite. No person segmentation or export.
+- Syntax and ZIP integrity were checked; Firefox end-to-end validation remains to be done.
 
 ## Deployment
-Upload all extracted files to a new GitHub test branch `v5.2.1a-registration`, keeping `scripts/build.mjs` in its folder. Cloudflare Pages build command: `npm run build`; output: `dist`; root: repository root. Do not merge to main until verified.
+Upload all extracted files to a new GitHub test branch `v5.2.1b-stable` preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Do not merge to main until verified.
 
-## Suggested test
-Upload `410_1923.mov` and `412_9330.mov`, use A=0, B=0.5 seconds, interval 700 ms, minimum 30 inliers. Compare beginning, middle and end; note whether gate double images remain and how often the fallback is triggered.
+## Test
+Upload the same two ski videos, set A=0, B=0.5 seconds. Use pause and 0.5-second step buttons to compare gates at beginning, middle and end. Check whether B disappears at playback end and whether the new 300 ms interval reduces double images. If it still drifts, the next step is gate-event time alignment or per-frame optical flow tracking, not merely lowering the interval further.
