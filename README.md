@@ -1,22 +1,19 @@
-# SkiVision AI V5.2.1c Frame-Locked Registration Diagnostic
+# SkiVision AI V5.2.2 - Experimental automatic moving-object extraction
 
-## Fixes
-- Each A/B frame pair is explicitly seeked to matching timestamps and captured together.
-- The worker computes ORB + RANSAC homography for THAT frame pair. The exact captured B frame is warped into the exact captured A frame. No stale homography or prior warped frame is used on later video frames.
-- Pause and end preserve the last composited frame indefinitely; B does not disappear after one second.
-- Top-of-page preview, 0.5-second stepping and current A/B timestamps make middle-of-run issues easier to inspect.
-- Keeps the already tested callback-style OpenCV.js Worker initialization and Cloudflare Pages local hosting.
+## What it does
+- Keeps the frame-locked A/B video seeking and ORB/RANSAC registration architecture from V5.2.1c.
+- Estimates camera movement between consecutive B frames and compensates for it before calculating a motion mask.
+- Selects one plausible moving region with connected contours, using temporal proximity when available.
+- Maps only that region of B into A's background, with alpha compositing. B's complete snow slope and gates are never overlaid.
+- Supports browser WebM recording at processing speed, not original video speed.
 
-## Important scope
-- This is **frame-locked, compute-paced diagnostic playback**, NOT real-time 30 FPS video. Every displayed frame waits for ORB registration and browser video seeking. Playback can be much slower than normal.
-- Lucas-Kanade optical flow is NOT implemented. This version removes stale-frame display artifacts first. A future version can add flow after confirming OpenCV.js has calcOpticalFlowPyrLK.
-- The B start offset is still manual and fixed. Different camera panning and different gate crossing times may still produce double gates, even with per-frame homography.
-- Homography cannot fully correct parallax from different camera positions.
-- Full-frame overlay is for diagnosis only, NOT the final single-background two-skier composite. No skier segmentation or export.
-- Source passed syntax and archive checks but has not been end-to-end tested in Firefox.
+## Limitations / not production-ready
+- **Motion segmentation is not semantic skier instance segmentation.** It can select another skier, a shadow, snow spray or moving gate edges, and can omit skis/poles. The first frame has no previous-frame reference, so A-only is expected.
+- If B camera moves rapidly, camera-compensated frame differencing can fail. Different camera positions create parallax.
+- Manual constant start-time offset remains; no gate-event auto synchronization.
+- OpenCV.js build must include ORB, BFMatcher, findHomography, findContours, warpPerspective and image morphology APIs.
+- Browser runtime and output accuracy have not yet been validated. Test on short videos before replacing a known-good production version.
+- The app is CPU-heavy and compute-paced, not 30 FPS real-time.
 
-## Deploy
-Extract all files to a new GitHub preview branch `v5.2.1c-frame-lock`, keeping `scripts/build.mjs` in its folder. Cloudflare Pages: build command `npm run build`, output `dist`, root default. Do not merge to main until verified.
-
-## Test
-Upload `410_1923.mov` as A and `412_9330.mov` as B. Set A=0, B=0.5 seconds. Click Frame-Locked Continuous Registration and compare the same gates at the start, middle, and end. Pause: B should remain visible if that pair matched. If B disappears on a failed match, the status explicitly reports failure and shows A only.
+## Deployment
+Upload extracted files to a GitHub test branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. If deploying directly to `main`, back up the known-good V5.2.1c commit first, because automatic production deployment will replace the live site.
