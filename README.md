@@ -1,25 +1,23 @@
-# SkiVision AI V5.3 - AI Person Segmentation Beta
+# SkiVision AI V5.4 Free Precompute Beta
 
 ## What changed
-- Replaces V5.2.3 motion-only extraction with **MediaPipe Image Segmenter**, using a selfie person/background model.
-- The image segmenter runs on sampled B frames; its person confidence mask is warped into A's coordinates using the existing ORB + RANSAC Worker.
-- Only video A is used as the full-frame background; B contributes pixels where the AI person mask is confident.
-- Keeps compute-paced frame locking, manual A/B time offset, pause/freeze, and WebM recording.
+- **Two-phase architecture:** first analyze sampled A/B frame pairs with MediaPipe Image Segmenter and ORB/RANSAC Worker, then play without running either model.
+- Keyframe results are cached in browser memory; browser uses requestAnimationFrame and HTMLVideoElement playback for a target 30 FPS display.
+- The overlay between adjacent keyframes is crossfaded to reduce abrupt popping. This is NOT motion-compensated interpolation; moving skiers can ghost or appear doubled during crossfades.
+- Progress bar, cancel button, manual time offset, preview/pause, and WebM recording.
+- Video A is always the full background. Video B contributes only its segmentation mask.
 
-## Limitations
-- This is **semantic person segmentation**, not skier-specific instance segmentation. Multiple people may be included, and the centroid continuity filter is only a weak heuristic.
-- A selfie-oriented model may fail badly on distant skiers, skis, poles, helmets and snow spray. Mask confidence is adjustable (initial 0.55). No claim of complete equipment extraction.
-- MediaPipe segmentation runs synchronously on the browser main thread per sampled frame. Firefox may become slow; test with short clips.
-- Time alignment remains manual. No automatic gate-crossing synchronization.
-- The output is WebM recorded at processing speed, not guaranteed real-time 30 FPS.
-- This package has passed JavaScript syntax and ZIP checks but NOT browser end-to-end validation.
+## Important limitations
+- **This is an experimental precompute/preview architecture, not a verified smooth 30 FPS exported composite.** Actual frame rate depends on browser, video decoding and device.
+- AI analysis samples every 0.5 seconds by default. Crossfading sparse person masks does not reconstruct the missing 15 original frames. A future version needs denser masks, optical-flow propagation, or offline rendering of every frame.
+- Person segmentation is MediaPipe Selfie Segmenter and may fail on distant skiers, skis or poles. Multiple people may be included.
+- Video A and B use a fixed manual offset. No automatic gate-crossing synchronization; parallax may remain.
+- Analysis limited to 10 seconds for initial browser performance testing. WebM recording is browser-dependent.
+- No server-side video processing, no paid services. The build downloads models at build time; browser runs same-origin assets.
+- Code passed syntax and archive checks; end-to-end Firefox validation remains necessary.
 
-## Cloudflare Pages build
-- GitHub repository: `waynegouski/skivision-ai`.
-- **Recommended**: create a preview branch `v5.3-ai-segmentation`, preserving the last known-good V5.2.1c on main.
-- Upload all files with `scripts/build.mjs` in the scripts folder.
-- Build command: `npm run build`; output directory: `dist`; root directory default.
-- Cloudflare build installs `@mediapipe/tasks-vision`, downloads pinned OpenCV.js and the official selfie segmenter model at build time, then hosts all assets from the same Pages domain.
-- Verify browser initialization, test `410_1923.mov` and `412_9330.mov`, and only then consider merging.
+## Deploy
+Extract all files, preserving `scripts/build.mjs`. GitHub repo `waynegouski/skivision-ai`; recommend preview branch `v5.4-precompute` instead of overwriting `main`. Cloudflare Pages build command `npm run build`, output directory `dist`. Wait for successful deployment before testing.
 
-Official docs: https://developers.google.com/edge/mediapipe/solutions/vision/image_segmenter/web_js
+## Test
+Upload `410_1923.mov` and `412_9330.mov`. Use A=0, B=0.5, duration 5s, keyframe interval 0.5s. Wait for analysis completion, then click preview. Compare smoothness with V5.3; check for double images, skier disappearance and gate misalignment. Do not interpret smoother canvas redraw as better segmentation accuracy.
