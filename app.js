@@ -1,35 +1,41 @@
 'use strict';
-const $=id=>document.getElementById(id),A=document.createElement('video'),B=document.createElement('video');
-A.muted=B.muted=true;A.playsInline=B.playsInline=true;A.preload=B.preload='auto';
-const W=640,H=360,ca=$('markA'),cb=$('markB'),out=$('output'),ctx=out.getContext('2d');
-const points=[[],[]];let polygon=[],drawing=false,homography=null,playing=false,recorder=null,chunks=[],urls=[null,null];
+const $=id=>document.getElementById(id),W=640,H=360,A=document.createElement('video'),B=document.createElement('video');
+[A,B].forEach(v=>{v.muted=true;v.playsInline=true;v.preload='auto'});
+const ca=$('canvasA'),cb=$('canvasB'),result=$('result'),ra=ca.getContext('2d'),rb=cb.getContext('2d'),ctx=result.getContext('2d');
+let cvReady=false,playing=false,working=false,Hmat=null,goodCount=0,person=null,urls=[null,null],lastMatch=0,recorder=null,chunks=[];
 const say=s=>$('status').textContent=s;
-function validTimes(){if(!Number.isFinite(A.duration)||!Number.isFinite(B.duration)){say('请先选择并加载两段视频。');return null}const t=[Number($('startA').value),Number($('startB').value)];if(t.some((x,i)=>!Number.isFinite(x)||x<0||x>=[A.duration,B.duration][i])){say('起点时间必须位于各自视频时长范围内。');return null}return t}
-function seek(v,t){return new Promise(resolve=>{if(Math.abs(v.currentTime-t)<.04)return resolve();const done=()=>{v.removeEventListener('seeked',done);resolve()};v.addEventListener('seeked',done,{once:true});v.currentTime=t;setTimeout(done,1800)})}
-function frame(v,canvas,pts,poly){let c=canvas.getContext('2d');c.clearRect(0,0,W,H);if(v.readyState>=2)c.drawImage(v,0,0,W,H);pts.forEach((p,i)=>{c.fillStyle='#00e5ff';c.beginPath();c.arc(p[0],p[1],6,0,7);c.fill();c.font='bold 18px sans-serif';c.fillText(i+1,p[0]+8,p[1]-8)});if(poly.length){c.strokeStyle='#ffb34e';c.lineWidth=3;c.beginPath();poly.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));if(!drawing&&poly.length>=3)c.closePath();c.stroke()}}
-function drawRefs(){frame(A,ca,points[0],[]);frame(B,cb,points[1],polygon);$('points').textContent=`A: ${points[0].length}/4，B: ${points[1].length}/4`}
-function clickCanvas(canvas,idx){canvas.addEventListener('click',e=>{let r=canvas.getBoundingClientRect(),p=[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height];if(idx===1&&drawing){polygon.push(p);$('polyStatus').textContent=`已选 ${polygon.length} 个轮廓点`;drawRefs();return}if(points[idx].length>=4)return;points[idx].push(p);homography=null;drawRefs()})}
-clickCanvas(ca,0);clickCanvas(cb,1);
-function load(input,v,i){input.addEventListener('change',()=>{if(urls[i])URL.revokeObjectURL(urls[i]);const f=input.files[0];if(!f)return;urls[i]=URL.createObjectURL(f);v.src=urls[i];v.load();playing=false;homography=null;points[0]=[];points[1]=[];polygon=[];v.onloadeddata=()=>{drawRefs();say('视频已加载，请选择两幅画面中对应的 4 个旗门参考点。')};v.onerror=()=>say('视频无法解码。请尝试 H.264 MP4。')})}
-load($('fileA'),A,0);load($('fileB'),B,1);
-$('clearA').onclick=()=>{points[0]=[];homography=null;drawRefs()};$('clearB').onclick=()=>{points[1]=[];homography=null;drawRefs()};
-$('polygon').onclick=()=>{drawing=true;polygon=[];$('polyStatus').textContent='现在点击 B 图，围绕目标滑雪者画轮廓。';drawRefs()};
-$('finish').onclick=()=>{drawing=false;$('polyStatus').textContent=polygon.length>=3?'人物多边形已完成。':'至少需要 3 个点。';drawRefs()};
-$('clearPoly').onclick=()=>{polygon=[];drawing=false;drawRefs()};
-$('frame').onclick=async()=>{let t=validTimes();if(!t)return;A.pause();B.pause();playing=false;await Promise.all([seek(A,t[0]),seek(B,t[1])]);drawRefs();say('参考帧已刷新。')};
-// Solve an 8x8 linear system for a projective transform mapping B -> A.
-function solve(m,b){const n=b.length;for(let i=0;i<n;i++){let k=i;for(let j=i+1;j<n;j++)if(Math.abs(m[j][i])>Math.abs(m[k][i]))k=j;if(Math.abs(m[k][i])<1e-9)return null;[m[i],m[k]]=[m[k],m[i]];[b[i],b[k]]=[b[k],b[i]];let d=m[i][i];for(let j=i;j<n;j++)m[i][j]/=d;b[i]/=d;for(let j=0;j<n;j++)if(j!==i){let f=m[j][i];for(let q=i;q<n;q++)m[j][q]-=f*m[i][q];b[j]-=f*b[i]}}return b}
-function matrix(){let m=[],rhs=[];for(let i=0;i<4;i++){let [x,y]=points[1][i],[u,v]=points[0][i];m.push([x,y,1,0,0,0,-u*x,-u*y]);rhs.push(u);m.push([0,0,0,x,y,1,-v*x,-v*y]);rhs.push(v)}let h=solve(m,rhs);return h?[...h,1]:null}
-$('align').onclick=()=>{if(points.some(p=>p.length!==4)){say('请在 A 和 B 各选择 4 个对应点。');return}homography=matrix();say(homography?'已计算 B 到 A 的透视变换。现在选择 B 中的滑雪者区域。':'四点配置退化，请选择分散的、不共线的参考点。')};
-// Canvas 2D supports affine triangles, not a full perspective transform. Triangulate the B video grid
-// and map each triangle through H, using affine texture warps for a piecewise projective approximation.
-function project(x,y){let h=homography,d=h[6]*x+h[7]*y+1;return [(h[0]*x+h[1]*y+h[2])/d,(h[3]*x+h[4]*y+h[5])/d]}
-function triangle(c,src,dst){let [a,b,d]=src,[u,v,w]=dst;let den=(a[0]*(b[1]-d[1])+b[0]*(d[1]-a[1])+d[0]*(a[1]-b[1]));if(Math.abs(den)<.01)return;let x=(u[0]*(b[1]-d[1])+v[0]*(d[1]-a[1])+w[0]*(a[1]-b[1]))/den;let y=(u[1]*(b[1]-d[1])+v[1]*(d[1]-a[1])+w[1]*(a[1]-b[1]))/den;let tx=(u[0]*(d[0]-b[0])+v[0]*(a[0]-d[0])+w[0]*(b[0]-a[0]))/den;let ty=(u[1]*(d[0]-b[0])+v[1]*(a[0]-d[0])+w[1]*(b[0]-a[0]))/den;let ox=(u[0]*(b[0]*d[1]-d[0]*b[1])+v[0]*(d[0]*a[1]-a[0]*d[1])+w[0]*(a[0]*b[1]-b[0]*a[1]))/den;let oy=(u[1]*(b[0]*d[1]-d[0]*b[1])+v[1]*(d[0]*a[1]-a[0]*d[1])+w[1]*(a[0]*b[1]-b[0]*a[1]))/den;c.save();c.beginPath();c.moveTo(...u);c.lineTo(...v);c.lineTo(...w);c.closePath();c.clip();c.setTransform(x,y,tx,ty,ox,oy);c.drawImage(B,0,0,W,H);c.restore()}
-function compose(){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);if(A.readyState>=2)ctx.drawImage(A,0,0,W,H);if(!homography||polygon.length<3||B.readyState<2)return;ctx.save();ctx.beginPath();polygon.forEach((p,i)=>{let q=project(...p);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.closePath();ctx.clip();const n=12;for(let j=0;j<n;j++)for(let i=0;i<n;i++){let p=[[i*W/n,j*H/n],[(i+1)*W/n,j*H/n],[(i+1)*W/n,(j+1)*H/n],[i*W/n,(j+1)*H/n]];triangle(ctx,[p[0],p[1],p[2]],p.slice(0,3).map(q=>project(...q)));triangle(ctx,[p[0],p[2],p[3]],[p[0],p[2],p[3]].map(q=>project(...q)))}ctx.restore()}
-async function reset(){let t=validTimes();if(!t)return false;playing=false;A.pause();B.pause();await Promise.all([seek(A,t[0]),seek(B,t[1])]);drawRefs();compose();return true}
-$('reset').onclick=reset;
-$('play').onclick=async()=>{if(!homography||polygon.length<3){say('请先完成旗门匹配和人物多边形。');return}let t=validTimes();if(!t)return;try{if(A.ended||B.ended)await reset();await Promise.all([A.play(),B.play()]);playing=true;say('正在预览。人物区域不会自动跟踪。')}catch(e){say('播放失败：'+e.message)}};
+const report=s=>$('matchInfo').textContent=s;
+function cvAvailable(){return typeof cv!=='undefined'&&typeof cv.Mat==='function'&&typeof cv.ORB==='function'}
+const wait=setInterval(()=>{if(cvAvailable()){cvReady=true;clearInterval(wait);report('OpenCV.js 已就绪，可自动匹配。')}},300);
+setTimeout(()=>{if(!cvReady)report('OpenCV.js 尚未就绪。请确认网络可访问 docs.opencv.org；也可能需要等待模型加载。')},15000);
+function timeInputs(){if(!Number.isFinite(A.duration)||!Number.isFinite(B.duration)){say('请先加载两段视频。');return null}let x=Number($('aStart').value),y=Number($('bStart').value);if(![x,y].every(Number.isFinite)||x<0||y<0||x>=A.duration||y>=B.duration){say('开始时间不在视频时长范围内。');return null}return [x,y]}
+function seek(v,t){return new Promise(resolve=>{if(Math.abs(v.currentTime-t)<.04)return resolve();const done=()=>{v.removeEventListener('seeked',done);resolve()};v.addEventListener('seeked',done,{once:true});v.currentTime=t;setTimeout(done,1500)})}
+function refresh(){ra.clearRect(0,0,W,H);rb.clearRect(0,0,W,H);if(A.readyState>=2)ra.drawImage(A,0,0,W,H);if(B.readyState>=2)rb.drawImage(B,0,0,W,H);if(person){rb.strokeStyle='#ffb34e';rb.lineWidth=3;rb.strokeRect(person.x,person.y,person.w,person.h)}}
+function upload(input,v,i){input.addEventListener('change',()=>{let f=input.files[0];if(!f)return;if(urls[i])URL.revokeObjectURL(urls[i]);urls[i]=URL.createObjectURL(f);v.src=urls[i];v.load();playing=false;Hmat=null;v.onloadeddata=()=>{refresh();say('视频已加载。点击“自动匹配当前画面”。')};v.onerror=()=>say('视频无法解码，请尝试 MP4 H.264。')})}
+upload($('aFile'),A,0);upload($('bFile'),B,1);
+cb.addEventListener('click',e=>{let r=cb.getBoundingClientRect(),x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height,w=Math.min(300,Math.max(10,Number($('boxW').value)||55)),h=Math.min(300,Math.max(10,Number($('boxH').value)||85));person={x:Math.max(0,x-w/2),y:Math.max(0,y-h/2),w,h};$('personInfo').textContent=`人物区域：中心 (${Math.round(x)}, ${Math.round(y)})，${w}×${h}。移动后需重新选择。`;refresh()});
+function match(){if(!cvReady||!cvAvailable()){report('OpenCV.js 未加载，无法自动匹配。');return false}if(A.readyState<2||B.readyState<2)return false;
+ let mats=[];try{
+  refresh();let aa=cv.imread(ca),bb=cv.imread(cb);mats.push(aa,bb);let ga=new cv.Mat(),gb=new cv.Mat();mats.push(ga,gb);cv.cvtColor(aa,ga,cv.COLOR_RGBA2GRAY);cv.cvtColor(bb,gb,cv.COLOR_RGBA2GRAY);
+  let orb=new cv.ORB(1800),ka=new cv.KeyPointVector(),kb=new cv.KeyPointVector(),da=new cv.Mat(),db=new cv.Mat(),empty=new cv.Mat();mats.push(orb,ka,kb,da,db,empty);orb.detectAndCompute(ga,empty,ka,da);orb.detectAndCompute(gb,empty,kb,db);
+  if(da.empty()||db.empty())throw Error('画面特征不足');
+  let bf=new cv.BFMatcher(cv.NORM_HAMMING,false),knn=new cv.DMatchVectorVector();mats.push(bf,knn);bf.knnMatch(db,da,knn,2);
+  let src=[],dst=[];for(let i=0;i<knn.size();i++){let pair=knn.get(i);if(pair.size()>=2){let m=pair.get(0),n=pair.get(1);if(m.distance<.72*n.distance){let p=kb.get(m.queryIdx).pt,q=ka.get(m.trainIdx).pt;src.push(p.x,p.y);dst.push(q.x,q.y)}}pair.delete()}
+  if(src.length<40)throw Error('匹配点不足');let from=cv.matFromArray(src.length/2,1,cv.CV_32FC2,src),to=cv.matFromArray(dst.length/2,1,cv.CV_32FC2,dst),mask=new cv.Mat();mats.push(from,to,mask);let hom=cv.findHomography(from,to,cv.RANSAC,4,mask);mats.push(hom);if(hom.empty())throw Error('RANSAC 未找到有效变换');
+  let inliers=cv.countNonZero(mask);if(inliers<25)throw Error('有效内点少于25');let vals=Array.from(hom.data64F);if(vals.length!==9||vals.some(x=>!Number.isFinite(x)))throw Error('透视矩阵异常');
+  let det=vals[0]*vals[4]-vals[1]*vals[3];if(Math.abs(det)<.05||Math.abs(det)>15)throw Error('透视变换超出安全范围');
+  Hmat=vals;goodCount=inliers;report(`自动匹配成功：${inliers} 个 RANSAC 内点（${src.length/2} 个候选点）。`);return true;
+ }catch(e){Hmat=null;goodCount=0;report('匹配失败，暂时只显示 A 背景：'+e.message);return false}finally{mats.reverse().forEach(m=>{try{m.delete()}catch(e){}})}
+}
+function project(x,y){let h=Hmat,d=h[6]*x+h[7]*y+h[8];if(Math.abs(d)<.001)return null;return [(h[0]*x+h[1]*y+h[2])/d,(h[3]*x+h[4]*y+h[5])/d]}
+function composite(){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);if(A.readyState>=2)ctx.drawImage(A,0,0,W,H);if(!Hmat||!person||B.readyState<2)return;
+ // Approximate local perspective by affine transform over the small person ROI.
+ let p=person,x=p.x,y=p.y,w=p.w,h=p.h;let s=[project(x,y),project(x+w,y),project(x,y+h)];if(s.some(v=>!v))return;
+ let [u,v,z]=s;ctx.save();ctx.beginPath();let corners=[[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(q=>project(...q));if(corners.some(q=>!q)){ctx.restore();return}corners.forEach((q,i)=>i?ctx.lineTo(...q):ctx.moveTo(...q));ctx.closePath();ctx.clip();ctx.setTransform((v[0]-u[0])/w,(v[1]-u[1])/w,(z[0]-u[0])/h,(z[1]-u[1])/h,u[0],u[1]);ctx.drawImage(B,0,0,W,H);ctx.restore()}
+async function reset(){let t=timeInputs();if(!t)return;playing=false;A.pause();B.pause();await Promise.all([seek(A,t[0]),seek(B,t[1])]);refresh();match();composite()}
+$('reset').onclick=reset;$('match').onclick=match;
+$('preview').onclick=async()=>{if(!timeInputs())return;if(!Hmat)match();try{await Promise.all([A.play(),B.play()]);playing=true;say('正在同步预览；自动更新背景配准。')}catch(e){say('播放失败：'+e.message)}};
 $('pause').onclick=()=>{playing=false;A.pause();B.pause();say('已暂停。')};
-let last=0;function loop(now){if(playing&&now-last>300){let t=validTimes();if(t){let desired=t[1]+A.currentTime-t[0];if(desired<B.duration&&Math.abs(B.currentTime-desired)>.3)B.currentTime=desired}last=now;if(A.ended||B.ended){playing=false;A.pause();B.pause()}}compose();requestAnimationFrame(loop)}requestAnimationFrame(loop);
-$('record').onclick=async()=>{if(!homography||polygon.length<3){say('请先完成旗门匹配和人物区域。');return}if(!out.captureStream||typeof MediaRecorder==='undefined'){say('当前浏览器不支持 Canvas 视频录制。');return}if(recorder){say('正在录制。');return}let mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));if(!mime){say('当前浏览器不支持 WebM 录制。');return}try{await reset();let stream=out.captureStream(25);chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime});recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=()=>{let url=URL.createObjectURL(new Blob(chunks,{type:mime}));let link=document.createElement('a');link.href=url;link.download='SkiVision_V5_2_Beta.webm';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);stream.getTracks().forEach(t=>t.stop());recorder=null;say('录制结束，浏览器已尝试下载 WebM。')};recorder.start(500);$('play').click();say('正在录制，结束后点击停止录制。')}catch(e){say('录制失败：'+e.message)}};
+async function tick(t){if(playing&&t-lastMatch>600&&!working){working=true;try{let times=timeInputs();if(times){let desired=times[1]+A.currentTime-times[0];if(desired>=0&&desired<B.duration&&Math.abs(B.currentTime-desired)>.3)B.currentTime=desired}match()}finally{working=false;lastMatch=t}if(A.ended||B.ended){playing=false;A.pause();B.pause()}}composite();requestAnimationFrame(tick)}requestAnimationFrame(tick);
+$('record').onclick=async()=>{if(recorder)return;if(!Hmat||!person){say('请先完成自动匹配并点击 B 中目标滑雪者。');return}if(!result.captureStream||typeof MediaRecorder==='undefined'){say('浏览器不支持 WebM 录制。');return}let mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));if(!mime){say('浏览器不支持 WebM 编码。');return}await reset();let stream=result.captureStream(25);chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime});recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=()=>{let url=URL.createObjectURL(new Blob(chunks,{type:mime})),link=document.createElement('a');link.href=url;link.download='SkiVision_V5_2_AutoMatch_Beta.webm';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);stream.getTracks().forEach(t=>t.stop());recorder=null;say('录制结束，已尝试下载 WebM。')};recorder.start(500);$('preview').click();say('正在录制。')};
 $('stop').onclick=()=>{if(recorder&&recorder.state!=='inactive')recorder.stop();playing=false;A.pause();B.pause()};

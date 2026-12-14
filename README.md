@@ -1,25 +1,28 @@
-# SkiVision AI V5.2 Free Browser Beta
+# SkiVision AI V5.2 Auto Match Beta
 
-A fully static website that can be hosted on Cloudflare Pages for free (subject to Cloudflare's free-tier terms). It runs locally in the browser and does not upload videos.
+Static Cloudflare Pages web prototype. Two videos stay local in browser.
 
-## Included features
-- Two local video uploads, manual start time synchronization.
-- Four-point projective matching of common gate/background landmarks.
-- Single background from video A, with only a manually outlined region of video B composited.
-- Synchronized preview and browser-based WebM recording.
-- No backend, third-party CDN, build command, or model download.
+## New in this build
+- **Automatic background registration**: OpenCV.js ORB keypoints + BFMatcher ratio filtering + RANSAC homography.
+- Recomputes background registration approximately every 0.6 seconds while playing.
+- Displays number of RANSAC inliers and falls back to video A if matching fails.
+- Keeps video A as the only full-frame background; maps a manually chosen rectangle from video B into A.
+- Manual initial start times and WebM export.
 
-## Important limitations
-- This is **not** the same as the Python V5.1 OpenCV ORB/RANSAC + GrabCut pipeline.
-- Registration uses four manually chosen points, not automatic dynamic ORB tracking. The fixed transform can drift during camera pans.
-- Segmentation is a static polygon selected manually, not AI segmentation or moving-object tracking. It can include gates/snow inside the polygon and can lose the skier when the skier moves.
-- Perspective is approximated with a triangular mesh. Camera parallax can create errors.
-- WebM recording requires a compatible browser; no MP4 export or audio. Test short clips in desktop Chrome/Edge first.
+## Critical limitations
+- **Not automatic skier segmentation or tracking.** B is a rectangular region manually selected once. As the skier moves, the region can lose the skier or include snow/gates. Do not mistake this for the V5.1 Python GrabCut result.
+- **Not automatic time synchronization** based on gate crossing. B starts 0.5 seconds later by default, adjustable.
+- Automatic matching relies on external OpenCV.js from `https://docs.opencv.org/4.x/opencv.js`. Internet is needed on first page load and subsequent loads unless browser cache serves it. Video content stays local.
+- ORB API support can vary with OpenCV.js build. This package passed JavaScript syntax and ZIP checks, but **browser end-to-end processing has not been validated**.
+- 640x360 matching may be slow on phones. Start with desktop Chrome or Edge, 5–10 second clips.
+- Perspective parallax and camera pans may cause drift. A RANSAC match count alone is not proof of accurate gate geometry.
 
-## Deployment
+## Deploy without replacing production
 1. Extract ZIP.
-2. In GitHub repo `waynegouski/skivision-ai`, use Add file > Upload files to upload `index.html`, `style.css`, `app.js`, and `README.md` to root of branch `main`.
-3. Existing Cloudflare Pages Git integration will build automatically if configured. Framework: None; build command blank; output directory `.` (repository root).
-4. Test `https://skivision-ai.pages.dev` after a successful production deployment.
+2. In `waynegouski/skivision-ai`, create branch `v5.2-auto-beta` from `main`.
+3. Upload `index.html`, `style.css`, `app.js`, `README.md` into repository root on that branch.
+4. Cloudflare Pages preview deployments (if enabled) will provide a branch-specific preview URL. Test before merging into main.
+5. Cloudflare Pages settings: framework None, no build command, output directory `.`.
 
-To preserve V4 while testing, use a separate branch or Cloudflare Pages preview deployment rather than overwriting main.
+## Next engineering milestone
+Add automatic skier instance segmentation and tracking, and gate-crossing event synchronization. Those are not claimed as completed in this build.
