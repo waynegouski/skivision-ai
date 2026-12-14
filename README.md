@@ -1,25 +1,25 @@
-# SkiVision AI V5.6.6 Player UI Beta
+# SkiVision AI V5.5 Auto Sync UI Beta
 
-Based on the V5.6.5 reconstructed overlay source, preserving the OpenCV Worker and full-frame A/B compositing.
+A complete, deployable **auto-background-synchronization prototype**, not the finished V5.5 full-auto skier composite.
 
-## UI changes
-- OpenCV initialization indicator is a **green/red dot only** (with accessible hidden status text).
-- FPS uses a 5-30 FPS slider (step 5).
-- Both video A and B show staged **local loading** indicators. There is no network upload because videos remain local.
-- The selectable duration slider defaults to the maximum common usable duration after the selected A/B start times; automatic B start adjustment may shorten it.
-- A and B retain independent opacity sliders.
-- Removed A Only/B Only modes, opacity preset buttons, separate Play/Pause/Reset controls, and Stop Recording button.
-- Click or press Enter/Space on the composite canvas to play/pause. Drag the timeline slider to seek within analyzed composite frames.
-- One **Download WebM** button triggers browser canvas recording and automatically stops at the end of analyzed playback.
+## Included
+- Polished responsive two-video upload UI and collapsed advanced settings.
+- Browser-local OpenCV.js Worker with ORB + RANSAC, initialized using callback-based Emscripten handling (no await on Module thenable).
+- Searches sampled early frames of A and B for the earliest reliable shared background view, with progress and quality threshold.
+- Allows optional start-time adjustment and diagnostic full-video overlay.
+- Cloudflare Pages build command `npm run build`, output directory `dist`. Build fetches OpenCV.js once and serves it from the same domain.
 
-## Critical limitations
-- **Full-length high-FPS processing is not guaranteed.** This version no longer imposes a fixed 90-frame cap, but it still caches every 1280x720 A/B canvas pair in browser memory. At 30 FPS, long runs can exhaust memory or crash. Start with short clips and test device capacity.
-- The frame slider seeks within *analyzed* frames, not raw video frames. The video canvas is not a native HTML video element; it behaves like a custom player.
-- WebM recording uses `canvas.captureStream()` and `MediaRecorder`, so duration and frame pacing are browser-dependent; verify the downloaded file.
-- First-frame auto alignment is a 0-2-second forward background search on B, not a verified automatic skiing-event start match.
-- ORB/RANSAC and full B background overlay are preserved; flags may still double due to camera parallax.
-- The two progress bars indicate local file selection/metadata/first-frame decoding stages, not network transfer percentages.
-- JavaScript syntax, HTML element IDs and ZIP integrity were checked. Cloudflare build and Firefox real-video tests have not been performed.
+## Not yet implemented
+- This earliest common **background** view is NOT automatically verified as the earliest gate-passing event. Repeated gates, panning, parallax and limited common features can cause false matches.
+- No YOLO/ByteTrack instance segmentation, ski/pole/snow spray masks, full-duration HD two-skier composite or export in this beta.
+- The diagnostic overlay is intentionally full-frame and may show double gates. It must NOT be used as final output.
+- Browser runtime has not been end-to-end tested with the user's two videos. Syntax and ZIP integrity are checked.
 
-## Deploy
-Extract all files, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Prefer a preview branch `v5.6.6-player-ui`; do not overwrite your working `main` until verified.
+## Deployment
+1. Extract the ZIP.
+2. Upload the root files and `scripts/build.mjs` preserving paths to a **test branch** in `waynegouski/skivision-ai`. The user's `main` branch deploys to production, so do not overwrite it before testing.
+3. Cloudflare Pages: build command `npm run build`, output directory `dist`, root default.
+4. Test model initialization and earliest-common-view search on short videos before considering integration with the existing HD compositor.
+
+## Technical next step
+Add automatic gate event detection and skier passage timing, then connect the verified alignment timeline to the known-good 1280x720 single-background compositor.
