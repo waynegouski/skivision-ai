@@ -1,30 +1,25 @@
-# SkiVision AI V5.6.4 Adaptive Overlay (Reconstructed Beta)
+# SkiVision AI V5.6.5 Auto-Start & Dual Opacity Beta
 
-## Important provenance
-This is a **complete deployable reconstruction** of the agreed V5.6.3 Dynamic Overlay behavior, not a byte-for-byte patch of the six earlier attached V5.6.3 files. Those original attachments were not available to the current file environment. Do not assume unrelated V5.6.3 implementation details were preserved. Compare with the existing GitHub version and deploy to a preview branch first.
+Based on the deployable V5.6.4 reconstructed source, with the requested controls and experimental auto-first-frame search.
 
-## Features
-- Full-video A/B overlay without person segmentation; preserves both skiers, skis, poles, and snow spray as pixels from their original video frames.
-- Video A is always the 1280x720 opaque reference. Video B is warped with ORB/RANSAC and a 12x12 piecewise-affine approximation of Homography.
-- A Only / Overlay / B Only controls, 0-100% B opacity, quick 70/85/100% presets. Changes redraw cached frames without reanalysis.
-- Worker checks minimum 30 inliers, median reprojection error <=4 pixels, spatial inlier coverage >=30% horizontally and >=25% vertically, and a 100-pixel frame-to-frame transform jump limit.
-- Manual A/B start times both default to 0. This is NOT automatic event-based time synchronization.
-- Pre-analysis and frame-cache playback at selectable 5/10/15 FPS, maximum 10 seconds. Experimental WebM recording.
+## Changes
+- Automatic initial background alignment: compares A at its chosen start to B candidates in the following 0-2 seconds, sampled every 0.25 seconds, selecting the strongest valid ORB/RANSAC match. This is a **background similarity heuristic**, not guaranteed skier gate-event synchronization.
+- Independent A and B opacity sliders (defaults 100% and 70%). Removed A Only/B Only buttons and preset opacity buttons.
+- Defaults both starts to 0. You can still edit them if automatic search fails.
+- Selectable analysis FPS 10/15/20/25/30. Higher FPS yields more analyzed frames, not guaranteed smoother playback if the browser cannot process or display them.
+- Automatically calculates the common available duration, subject to an explicit **90 cached HD frame cap** for memory safety. For example, 30 FPS limits the processed preview to 3 seconds; this does NOT implement full-length processing or streaming encoding.
+- Separate A/B local video loading status and staged progress (file selected, metadata, first frame decoded). This is NOT network upload progress: files stay on the device.
+- Keeps ORB/RANSAC, quality checks, HD A reference, full B perspective overlay, and experimental WebM recording.
 
 ## Known limitations
-- No reliable person extraction. B background and flags are included in the overlay and can double, especially with camera parallax.
-- Processing 1280x720 A/B canvases per frame can consume substantial memory. Begin with 3 seconds at 5 FPS.
-- Not true 30 FPS video processing; source sampling is 5/10/15 FPS. Playback is limited by analysis FPS.
-- The mesh warp can show triangle seams. RANSAC can fail on moving or low-texture scenes. On failed matches, B is hidden for that frame.
-- OpenCV.js is fetched at Cloudflare build time unless a verified local `vendor/opencv.js` is supplied. The official build must expose ORB/BFMatcher/findHomography.
-- Browser runtime and Cloudflare build have not been end-to-end tested in this environment. JS syntax, ZIP integrity and internal file references have been checked.
+- Camera parallax can cause gate double images. B's complete background is overlaid by design, not segmented.
+- B first-frame auto-match searches only forward up to 2 seconds. It can select visually similar background frames that are not equivalent skiing events.
+- The 90-frame cap is a deliberate compromise; true full-length high-FPS output requires streaming encoding instead of caching full canvases.
+- High FPS and 1280x720 cached canvases can consume substantial memory.
+- Cloudflare build and Firefox real-video execution have not been verified. JavaScript syntax, ZIP structure and HTML IDs were checked.
 
 ## Deploy
-1. Extract ZIP, preserve `scripts/build.mjs` path.
-2. Upload to a new GitHub branch `v5.6.4-adaptive-overlay` in `waynegouski/skivision-ai`. Do NOT overwrite main before browser validation.
-3. Cloudflare Pages build command `npm run build`, output directory `dist`, root repository root, Node >=18.
-4. Check build logs for `V5.6.4 build complete`, then check Preview URL.
-5. Test OpenCV Worker status, upload two videos, analyze 3 seconds at 5 FPS, switch A/Overlay/B and adjust opacity. Check WebM playback and alignment before merging.
+Extract all files, keeping `scripts/build.mjs` nested. Upload to a new preview branch `v5.6.5-auto-start`, build command `npm run build`, output `dist`. Keep `main` unchanged until browser validation. At build time OpenCV.js is downloaded if no `vendor/opencv.js` is supplied.
 
-## Next steps
-For reliable 30 FPS, replace sampled-frame cache with time-accurate video decode and per-frame/optical-flow transforms. For reliable single-gate composition, an independent skier foreground mask would be required; that is deliberately excluded from this transparency-first beta.
+## Test
+Upload `410_1923.mov` and `412_9330.mov`, wait for both local loading indicators to reach ready, then analyze. Confirm auto-alignment result, test both opacity sliders, and compare 10 vs 20 FPS. Check the displayed processed duration before expecting full-video output.
