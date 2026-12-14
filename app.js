@@ -25,10 +25,28 @@ function render(i){if(!frames.length)return;currentIndex=Math.max(0,Math.min(fra
 function formatTime(sec){const m=Math.floor(sec/60),s=Math.floor(sec%60);return m+':'+String(s).padStart(2,'0')}
 function opacityControl(id,out,which){const el=$(id);el.addEventListener('input',()=>{const v=Math.max(0,Math.min(1,Number(el.value)/100));if(which==='a')opacityA=v;else opacityB=v;$(out).textContent=Math.round(v*100)+'%';render(currentIndex)})}
 opacityControl('opacityA','opacityAValue','a');opacityControl('opacityB','opacityBValue','b');
-async function autoFirstFrame(p){say('analysis','正在自动搜索第一帧对齐位置...');await seek(A,p.x);const a=getSample(A);let best=null;const maxShift=Math.min(2,Math.max(0,B.duration-p.y-.1));for(let shift=0;shift<=maxShift+.001;shift+=.25){if(cancel)break;await seek(B,p.y+shift);const b=getSample(B),m=await match(a,b);if(m.ok){const score=m.inliers/(1+m.medianError);if(!best||score>best.score)best={shift,score}}}if(best){p.y+=best.shift;$('startB').value=p.y.toFixed(2);say('analysis',`首帧自动对齐：B 起点 +${best.shift.toFixed(2)}秒（候选背景匹配）`)}else say('analysis','未找到可靠首帧匹配，保留原起点');const full=Math.min(A.duration-p.x,B.duration-p.y)-.06;p.duration=Math.min(p.duration,Math.max(0,full));updateMaxDuration();return p.duration>0}
+async function autoFirstFrame(p){
+ say('analysis','自动搜索共同背景：检查 B 起点前后 2 秒...');
+ await seek(A,p.x);const a=getSample(A);let best=null,attempts=0,failures=[];
+ const original=p.y;
+ for(let step=-8;step<=8;step++){
+  if(cancel)break;
+  const candidate=original+step*.25;
+  if(candidate<0||candidate>=B.duration-.1)continue;
+  await seek(B,candidate);const b=getSample(B),m=await match(a,b);attempts++;
+  if(m.ok){const score=m.inliers/(1+m.medianError)*(m.mode==='strict'?1.05:1);
+   if(!best||score>best.score)best={candidate,score,mode:m.mode,inliers:m.inliers,median:m.medianError};
+  }else if(failures.length<3)failures.push(m.error||'unknown');
+ }
+ if(best){p.y=best.candidate;$('startB').value=p.y.toFixed(2);
+  say('analysis',`起点匹配：A ${p.x.toFixed(2)}s / B ${p.y.toFixed(2)}s，${best.mode}，${best.inliers} 内点，误差 ${best.median.toFixed(2)}px；检查 ${attempts} 组`);
+ }else{say('analysis',`未找到可靠共同背景（${attempts} 组）；原因：${failures.join(' | ')}。保留原起点`)}
+ const full=Math.min(A.duration-p.x,B.duration-p.y)-.06;
+ p.duration=Math.min(p.duration,Math.max(0,full));updateMaxDuration();return p.duration>0;
+}
 $('cancel').onclick=()=>{cancel=true};
 $('analyze').onclick=async()=>{const p=settings();if(!p||analyzing)return;stopPlayback();analyzing=true;cancel=false;frames=[];config=p;pausedAt=0;controls();let lastH=null,good=0,fail=0;if(!await autoFirstFrame(p)){analyzing=false;controls();return}const count=Math.floor(p.duration*p.fps)+1;
-try{for(let i=0;i<count;i++){if(cancel)break;const t=Math.min(p.duration-.02,i/p.fps);await Promise.all([seek(A,p.x+t),seek(B,p.y+t)]);const a=getSample(A),b=getSample(B),m=await match(a,b);let Hmat=null,quality='';if(m.ok){let jump=0;if(lastH){for(const [x,y] of [[0,0],[SW,0],[0,SH],[SW,SH],[SW/2,SH/2]]){const p0=project(lastH,x,y),p1=project(m.h,x,y);if(p0&&p1)jump=Math.max(jump,Math.hypot(p0[0]-p1[0],p0[1]-p1[1]))}}if(lastH&&jump>100){fail++;quality='异常变换跳变 '+jump.toFixed(0)+'px，隐藏B'}else{Hmat=m.h;lastH=m.h;good++;quality=`内点 ${m.inliers}，误差 ${m.medianError.toFixed(2)}px`}}else{fail++;quality='配准失败：'+m.error}
+try{for(let i=0;i<count;i++){if(cancel)break;const t=Math.min(p.duration-.02,i/p.fps);await Promise.all([seek(A,p.x+t),seek(B,p.y+t)]);const a=getSample(A),b=getSample(B),m=await match(a,b);let Hmat=null,quality='';if(m.ok){let jump=0;if(lastH){for(const [x,y] of [[0,0],[SW,0],[0,SH],[SW,SH],[SW/2,SH/2]]){const p0=project(lastH,x,y),p1=project(m.h,x,y);if(p0&&p1)jump=Math.max(jump,Math.hypot(p0[0]-p1[0],p0[1]-p1[1]))}}if(lastH&&jump>100){fail++;quality='异常变换跳变 '+jump.toFixed(0)+'px，隐藏B'}else{Hmat=m.h;lastH=m.h;good++;quality=`${m.mode||"unknown"}：内点 ${m.inliers}，误差 ${m.medianError.toFixed(2)}px${m.strictReason?"；严格模式拒绝："+m.strictReason:""}`}}else{fail++;quality='严格及回退均失败：'+(m.error||'未知原因')}
 const aCanvas=document.createElement('canvas');aCanvas.width=W;aCanvas.height=H;aCanvas.getContext('2d').drawImage(A,0,0,W,H);frames.push({t,a:aCanvas,b:Hmat?warpB(B,Hmat):null,quality});$('progress').value=Math.round(100*(i+1)/count);say('analysis',`已分析 ${i+1}/${count} 帧；成功 ${good}，失败 ${fail}`);await new Promise(r=>setTimeout(r,0))}}
 catch(e){say('analysis','分析中断：'+e.message)}finally{analyzing=false;controls();if(frames.length){$('timeline').max=String(frames.length-1);$('timeline').disabled=false;render(0);say('playState','分析结束。切换模式和透明度不会重新计算背景配准。')}}};
 function finish(){stopPlayback();render(frames.length-1);pausedAt=0;if(recorder&&recorder.state!=='inactive')recorder.stop();say('playState','播放结束，最后画面已保留')}
@@ -36,6 +54,6 @@ function tick(now){if(!playing)return;const t=(now-playStart)/1000+pausedAt;rend
 function togglePlayback(){if(!frames.length)return;if(playing){pausedAt=Math.min((frames.length-1)/config.fps,(performance.now()-playStart)/1000+pausedAt);stopPlayback();say('playState','已暂停，画面保留')}else{if(pausedAt>=(frames.length-1)/config.fps)pausedAt=0;playing=true;playStart=performance.now();raf=requestAnimationFrame(tick);say('playState','播放中')}}
 canvas.addEventListener('click',togglePlayback);canvas.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();togglePlayback()}});
 $('timeline').addEventListener('input',()=>{stopPlayback();currentIndex=Number($('timeline').value);pausedAt=currentIndex/(config?.fps||1);render(currentIndex)});
-async function downloadWebM(){if(!frames.length||recorder)return;if(!canvas.captureStream||typeof MediaRecorder==='undefined'){say('playState','浏览器不支持录制');return}const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));if(!mime){say('playState','WebM 编码不可用');return}stopPlayback();pausedAt=0;render(0);const stream=canvas.captureStream(config.fps);chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime});recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=()=>{const url=URL.createObjectURL(new Blob(chunks,{type:mime})),link=document.createElement('a');link.href=url;link.download='SkiVision_V5_6_7_GateAligned.webm';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);stream.getTracks().forEach(t=>t.stop());recorder=null};recorder.start(250);playing=true;playStart=performance.now();raf=requestAnimationFrame(tick);say('playState','正在生成下载视频...')}
+async function downloadWebM(){if(!frames.length||recorder)return;if(!canvas.captureStream||typeof MediaRecorder==='undefined'){say('playState','浏览器不支持录制');return}const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));if(!mime){say('playState','WebM 编码不可用');return}stopPlayback();pausedAt=0;render(0);const stream=canvas.captureStream(config.fps);chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime});recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=()=>{const url=URL.createObjectURL(new Blob(chunks,{type:mime})),link=document.createElement('a');link.href=url;link.download='SkiVision_V5_6_7a_Adaptive.webm';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);stream.getTracks().forEach(t=>t.stop());recorder=null};recorder.start(250);playing=true;playStart=performance.now();raf=requestAnimationFrame(tick);say('playState','正在生成下载视频...')}
 $('record').onclick=downloadWebM;
 initWorker();

@@ -1,1 +1,1 @@
-{"name":"skivision-ai-v5-6-4-adaptive-overlay","version":"5.6.7","private":true,"scripts":{"build":"node scripts/build.mjs"},"engines":{"node":">=18"}}
+{"name":"skivision-ai-v5-6-4-adaptive-overlay","version":"5.6.7-a","private":true,"scripts":{"build":"node scripts/build.mjs"},"engines":{"node":">=18"}}
