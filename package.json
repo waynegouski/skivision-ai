@@ -1,1 +1,1 @@
-{"name":"skivision-ai-v5-5-auto-sync-beta","version":"5.5.1","private":true,"scripts":{"build":"node scripts/build.mjs"},"engines":{"node":">=18"}}
+{"name":"skivision-ai-v5-5-auto-sync-beta","version":"5.5.2","private":true,"scripts":{"build":"node scripts/build.mjs"},"engines":{"node":">=18"}}

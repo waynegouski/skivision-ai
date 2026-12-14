@@ -1,19 +1,21 @@
-# SkiVision AI V5.5.1 Spatial Alignment Fix
+# SkiVision AI V5.5.2 Dynamic Alignment Beta
 
-## Fixed
-- OpenCV Worker returns the B-to-A 3x3 RANSAC homography and median inlier reprojection error.
-- Earliest-common-background search requires at least 35 inliers, >55% inlier ratio and <=4 px median reprojection error (initial thresholds).
-- Diagnostic preview now warps video B into video A coordinates with a triangular mesh approximation, instead of overlaying the two unaligned full frames.
-- When A/B timestamps are manually changed, the homography is recalculated for that pair.
+## Implemented
+- Builds on the user-validated V5.5.1 single-frame B-to-A ORB/RANSAC homography.
+- Adds **frame-locked, compute-paced dynamic alignment**: seeks each A/B pair at a common relative offset, recomputes homography for that pair, then renders A and an aligned B diagnostic overlay.
+- 0.5-second sampling steps, pause, step-forward, per-frame inlier/error statistics.
+- Rejects frames with fewer than 35 RANSAC inliers or more than 4 px median reprojection error; on rejection displays only A rather than a misaligned B.
+- Retains the clean upload UI and earliest common background search.
 
 ## Limitations
-- This is an **aligned full-frame debug overlay**. It is not the final A-background plus segmented B-skier composite. Double gates can still occur from parallax, different camera viewpoints, or incorrect common-frame selection.
-- Matching the earliest common background view is not proof of the earliest common gate-passing event.
-- No dynamic registration across the whole video, automatic gate event detection, skier extraction or export in this build.
-- Code passed syntax and ZIP checks but has not been end-to-end verified in Firefox.
+- Not real-time 25/30 FPS. Each displayed frame waits for video seeking and ORB registration.
+- A fixed A/B temporal offset is still used after the initial match. The earliest common **background** view is not verified as a skier gate-crossing event.
+- During strong uphill-to-downhill camera changes, there may be no overlapping features; the fallback shows A only. No global 3D course map or optical-flow propagation is implemented.
+- The diagnostic overlay is intentionally full-frame and semi-transparent; it is NOT the final single-background two-skier composite, and double gates may remain due to parallax.
+- JavaScript syntax and ZIP checks passed. Actual Firefox video behavior is not yet validated.
 
-## Deploy
-Extract all files and upload to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command: `npm run build`, output directory: `dist`. Do not replace your known-good `main` until the preview is verified.
+## Deployment
+Upload extracted files to a GitHub preview branch (recommended), preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Your main branch deploys to production, so do not overwrite it before testing.
 
 ## Test
-Upload your two ski videos, click Find earliest common view, then inspect whether static gate edges overlap better than V5.5. Toggle the aligned debug overlay. If the camera changes from uphill to downhill view, expect to need per-frame registration in the next phase.
+Upload your two videos, click Find earliest common view, then Dynamic alignment. Watch the gate alignment through uphill, level and downhill camera orientations. Check the number of rejected frames and use Pause or +0.5s to inspect failures.
