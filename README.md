@@ -1,24 +1,25 @@
-# SkiVision AI V5.6.3 Gate Alignment Improvement Beta
+# SkiVision AI V5.6.6 Player UI Beta
 
-## Baseline provenance
-This package is based on the locally available **V5.6.4 Adaptive Overlay** source, which preserves the V5.6.3 full-frame ORB/RANSAC + triangle-mesh overlay architecture. It is **not a byte-for-byte modification of the historical V5.6.3 commit**. The exact original V5.6.3 source was not available locally. The goal is to restore and improve the matching behavior the user liked in V5.6.3.
+Based on the V5.6.5 reconstructed overlay source, preserving the OpenCV Worker and full-frame A/B compositing.
 
-## What changed
-- **Mutual ORB matching**: only B->A and A->B correspondences that agree are retained.
-- **Spatially balanced feature selection**: 4x3 grid, up to 35 correspondences per cell, to reduce reliance on a small region of trees, a skier or a single gate.
-- **Stronger RANSAC checks**: at least 30 inliers, median reprojection error <=3.5 analysis pixels, x coverage >=35%, y coverage >=28%.
-- **Perspective plausibility check**: rejects invalid corner transforms and extreme area scaling.
-- Keeps full-frame A/B overlay, HD A canvas, triangle-mesh warp, opacity controls, frame-by-frame precompute, WebM experiment, and thenable-safe OpenCV Worker loading.
+## UI changes
+- OpenCV initialization indicator is a **green/red dot only** (with accessible hidden status text).
+- FPS uses a 5-30 FPS slider (step 5).
+- Both video A and B show staged **local loading** indicators. There is no network upload because videos remain local.
+- The selectable duration slider defaults to the maximum common usable duration after the selected A/B start times; automatic B start adjustment may shorten it.
+- A and B retain independent opacity sliders.
+- Removed A Only/B Only modes, opacity preset buttons, separate Play/Pause/Reset controls, and Stop Recording button.
+- Click or press Enter/Space on the composite canvas to play/pause. Drag the timeline slider to seek within analyzed composite frames.
+- One **Download WebM** button triggers browser canvas recording and automatically stops at the end of analyzed playback.
 
-## Honest limitations
-- This is **background feature alignment, not semantic gate recognition**. A high inlier count does not prove every gate aligns.
-- Mutual matching is stricter and may reject frames that the earlier version accepted. If it rejects too many frames, compare with the baseline instead of blindly relaxing all thresholds.
-- Different camera positions, panning, parallax and unmatched gate times can still cause double gates. Full B is overlaid, so its gates remain visible.
-- No automatic gate-crossing time sync, person segmentation or guaranteed full-length export.
-- JavaScript syntax and ZIP checks passed; Firefox/Cloudflare end-to-end validation has NOT been performed.
+## Critical limitations
+- **Full-length high-FPS processing is not guaranteed.** This version no longer imposes a fixed 90-frame cap, but it still caches every 1280x720 A/B canvas pair in browser memory. At 30 FPS, long runs can exhaust memory or crash. Start with short clips and test device capacity.
+- The frame slider seeks within *analyzed* frames, not raw video frames. The video canvas is not a native HTML video element; it behaves like a custom player.
+- WebM recording uses `canvas.captureStream()` and `MediaRecorder`, so duration and frame pacing are browser-dependent; verify the downloaded file.
+- First-frame auto alignment is a 0-2-second forward background search on B, not a verified automatic skiing-event start match.
+- ORB/RANSAC and full B background overlay are preserved; flags may still double due to camera parallax.
+- The two progress bars indicate local file selection/metadata/first-frame decoding stages, not network transfer percentages.
+- JavaScript syntax, HTML element IDs and ZIP integrity were checked. Cloudflare build and Firefox real-video tests have not been performed.
 
 ## Deploy
-Extract all files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. The user's `main` branch deploys to production, so do not overwrite it before comparison.
-
-## Test
-Use the same A/B clips, camera direction and time offsets as V5.6.3. Compare 3 checkpoints (start/middle/end) separately for top-down and bottom-up views. Record successful frame count, rejected frame count, inlier count, median error and whether the same red/blue gate edges overlap. Do not compare different viewpoints in the first test.
+Extract all files, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Prefer a preview branch `v5.6.6-player-ui`; do not overwrite your working `main` until verified.
