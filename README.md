@@ -1,23 +1,24 @@
-# SkiVision AI V5.2.1 - Continuous Dynamic Background Registration
+# SkiVision AI V5.2.1a: current-frame registration preview
 
-## Features
-- Uses the proven callback-style OpenCV.js Worker initialization, without `await` on the Emscripten Module thenable.
-- Upload two local videos, set manual start-time offset, play both videos and continuously recompute ORB + RANSAC homography in a Web Worker.
-- Adjustable registration interval (300–3000 ms, default 700 ms), minimum RANSAC inliers (default 30), successful/failed frame counters.
-- Shows diagnostic overlay of video A and warped video B. If matching fails, only A is displayed.
-- Local video processing; no video files are uploaded.
+This is an experimental browser diagnostic build based on V5.2.1.
+
+## Fixes
+- Worker returns a 3x3 homography and median RANSAC reprojection error, not an already-warped old video frame.
+- The browser applies the last valid homography to the CURRENT video B frame using a piecewise-affine mesh approximation.
+- A result expires after 1 second. A failed match or a large transform jump falls back to video A only.
+- A median reprojection error over 4 pixels rejects the match. A 95-pixel maximum corner/center jump is an initial safeguard.
+- Keeps callback-based OpenCV.js Worker initialization and local Cloudflare Pages hosting.
 
 ## Important limitations
-- **Diagnostic background registration only**, NOT a single-background two-skier composite. The overlay deliberately shows both full frames, so gates can appear twice if misaligned.
-- Does not implement skier extraction, automatic gate-crossing time synchronization, or final video export.
-- A high RANSAC inlier count does not guarantee correct geometric alignment. Review gate edges visually.
-- Uses a manual fixed temporal offset; the two skiers may not be synchronized by their gate crossings.
-- The OpenCV.js file is fetched during Cloudflare Pages build, not bundled in this ZIP. Browser loads it from your Pages domain.
-- Browser runtime has not been validated for this new version; test on a preview branch first.
+- This is NOT yet gate-event-based temporal synchronization. A constant time offset can still cause different camera viewpoints in the middle of a run.
+- A 3x3 homography is not exact for different camera positions and snow slope parallax. Even correct ORB/RANSAC matches may not align every gate.
+- The browser mesh approximates a projective warp. It may have seams and edge artifacts.
+- This is a full-frame diagnostic overlay, NOT a two-skier single-background final composite.
+- No person segmentation, auto tracking or final video export.
+- This package passed syntax and archive checks, not end-to-end Firefox validation.
 
-## Deploy
-1. Extract ZIP, preserve `scripts/build.mjs` path.
-2. Upload the files to a GitHub **preview branch** (e.g. `v5.2.1-continuous`) in `waynegouski/skivision-ai`. Do not merge into main.
-3. Cloudflare Pages settings: build command `npm run build`, output directory `dist`, root directory repository root.
-4. Check the Preview deployment succeeds and the page reports OpenCV Worker initialized.
-5. Upload the two test videos and start continuous matching. Observe match counts and visible gate alignment during camera pans.
+## Deployment
+Upload all extracted files to a new GitHub test branch `v5.2.1a-registration`, keeping `scripts/build.mjs` in its folder. Cloudflare Pages build command: `npm run build`; output: `dist`; root: repository root. Do not merge to main until verified.
+
+## Suggested test
+Upload `410_1923.mov` and `412_9330.mov`, use A=0, B=0.5 seconds, interval 700 ms, minimum 30 inliers. Compare beginning, middle and end; note whether gate double images remain and how often the fallback is triggered.

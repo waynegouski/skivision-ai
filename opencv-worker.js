@@ -30,8 +30,18 @@ self.onmessage=e=>{if(e.data?.type!=='match')return;const {a,b,width:w,height:h,
  const vals=Array.from(hom.data64F);if(vals.length!==9||vals.some(v=>!Number.isFinite(v)))throw Error('无效透视矩阵');
  const xs=[],ys=[];for(let i=0;i<mask.rows;i++)if(mask.ucharAt(i,0)){xs.push(dst[i*2]);ys.push(dst[i*2+1])}
  if(Math.max(...xs)-Math.min(...xs)<w*.2||Math.max(...ys)-Math.min(...ys)<h*.2)throw Error('匹配点分布过于集中');
- const warped=new cv.Mat();objects.push(warped);cv.warpPerspective(bb,warped,hom,new cv.Size(w,h),cv.INTER_LINEAR,cv.BORDER_CONSTANT,new cv.Scalar(0,0,0,0));
- const copy=new Uint8Array(warped.data);self.postMessage({type:'result',id,ok:true,inliers,candidates:src.length/2,rgba:copy.buffer},[copy.buffer]);
+ const errors=[];const maskData=mask.data;let maxErr=0;
+ for(let i=0;i<src.length/2;i++){
+  if(!maskData[i])continue;
+  const x=src[2*i],y=src[2*i+1],d=vals[6]*x+vals[7]*y+vals[8];
+  if(Math.abs(d)<1e-9)continue;
+  const px=(vals[0]*x+vals[1]*y+vals[2])/d,py=(vals[3]*x+vals[4]*y+vals[5])/d;
+  const err=Math.hypot(px-dst[2*i],py-dst[2*i+1]);errors.push(err);maxErr=Math.max(maxErr,err);
+ }
+ if(!errors.length)throw Error('无法计算重投影误差');
+ errors.sort((a,b)=>a-b);const median=errors[Math.floor(errors.length/2)];
+ if(median>4)throw Error('中位重投影误差过高: '+median.toFixed(2)+'px');
+ self.postMessage({type:'result',id,ok:true,inliers,candidates:src.length/2,H:vals,medianError:median,maxError:maxErr});
  }catch(err){self.postMessage({type:'result',id,ok:false,reason:errorText(err)})}
  finally{objects.reverse().forEach(x=>{try{x.delete()}catch(e){}})}
 };start();
