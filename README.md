@@ -1,16 +1,23 @@
-# SkiVision AI V5.4.2b tracking patch
+# SkiVision AI V5.4.2c Full Run & Snow Spray Beta
 
-This is a targeted patch, **not a complete deployable website**. It adds `tracker.js` for conservative connected-component person-mask tracking to V5.4.2a. It does not alter the verified 1280x720 background rendering or OpenCV worker.
+## Included
+- Same-origin Cloudflare Pages app with OpenCV.js ORB/RANSAC and MediaPipe person segmentation.
+- Full **common available duration** from user-selected A/B start times (no fixed 5-second analysis cutoff).
+- 1280x720 A background, 640x360 matching and segmentation, mapped to HD coordinates.
+- Five-second chunks for processing/progress; tracking-related gray-frame and centroid state retained across chunks.
+- Conservative experimental snow-spray augmentation from actual B video pixels: bright, changing pixels near the detected person, with soft alpha. No generated snow.
+- Basic centroid jump rejection to avoid abrupt person switches; rejected masks can still make B disappear.
+- Precomputed canvas-frame playback and experimental WebM recording.
 
-## Integration
-1. Keep the working V5.4.2a files in your repository.
-2. Add `tracker.js` at the same level as `app.js`.
-3. At the top of `app.js` add: `import {SkierTracker} from './tracker.js';`
-4. After your existing `AW=640,AH=360` constants, create `const skierTracker=new SkierTracker(AW,AH);` (if using different variable names, adapt accordingly).
-5. During each analysis run call `skierTracker.reset()` before the loop.
-6. After MediaPipe produces `mask=segment(bLow,p.confidence)`, use `const tracked=skierTracker.update(mask);` and pass `tracked.mask` into the high-resolution composition mask pipeline instead of the raw `mask`.
-7. Display `skierTracker.stats()` after analysis. The tracker does NOT extrapolate missing skier pixels; it outputs an empty mask when detection is uncertain.
-8. Ensure `scripts/build.mjs` copies `tracker.js` into `dist` (e.g. add `'tracker.js'` to the copied files list).
+## Important technical limitations
+- **This is a beta, not a verified complete full-length exporter.** It processes the full common timeline at user-selected 5-15 FPS but caches all output frames in memory; true streaming encoding and guaranteed full-duration export are NOT implemented. Longer runs may exhaust memory or crash.
+- Snow spray extraction is heuristic and uses uncompensated adjacent B-frame brightness differences within a region around the person. Camera movement can create false positives; skis and poles may remain missing.
+- Generic selfie segmentation is not a skier-specific instance segmentation model. Multiple people, far skiers and equipment can be mishandled.
+- The A/B time offset is fixed and manual. No automatic gate-crossing alignment. Parallax remains possible.
+- The package passed JS syntax and ZIP checks, NOT Firefox end-to-end processing or Cloudflare build verification.
 
-## Why this is intentionally limited
-The prior selfie segmentation model often misses distant skiers. A tracker cannot reconstruct absent pixels or ski equipment reliably. This patch improves identity continuity when masks are present, but does not guarantee a visible B on every frame. It is not a trained skier instance segmenter. Full integration and Firefox end-to-end validation are still required.
+## Deployment
+Upload all extracted files to GitHub `waynegouski/skivision-ai`, preserving `scripts/build.mjs`. Strongly prefer a test branch; the user's main branch deploys to production automatically. Cloudflare Pages build command: `npm run build`, output directory: `dist`.
+
+## Suggested test
+Upload `410_1923.mov` (A) and `412_9330.mov` (B), A start 0, B start 0.5. Expected available duration approximately 10.78 seconds, subject to decoded frame availability. Start at 5 FPS to reduce memory, then 10 FPS. Check displayed processed frame count, B visibility, snow spray, gate duplication and exported WebM duration. Do not interpret an experimental WebM as validated until playback duration is checked.
