@@ -1,24 +1,26 @@
-# SkiVision AI V6.3 Tracker Recovery Beta
+# SkiVision AI V6.4 Skier Equipment & Snow Spray Beta
 
-Based directly on the V6.2 B Capture Diagnostics source, preserving the five-panel diagnostic UI, 1280x720 A-only background, ORB/RANSAC Worker, video upload, per-frame stepping, and CSV export.
+This is a complete Cloudflare Pages source package based on the V6.3 Tracker Recovery diagnostic app. The V6.3 Kalman-style tracking, IoU association, recovery, per-frame diagnostics and ORB/RANSAC background registration are preserved.
 
-## V6.3 changes
-- Replaces the simple fixed-distance component tracker with a **constant-velocity Kalman-style filter**, dynamically expanded association radius, bounding-box IoU score, and candidate area-change penalty.
-- After three consecutive misses, attempts a bounded global reacquisition. It rejects implausibly distant candidates.
-- Adds explicit `raw_mask_pixels`, `tracker_pixels`, `tracker_state`, `warped_pixels`, and `reason` to per-frame CSV.
-- Shows `RAW_MASK_EMPTY`, `TRACKER_TARGET_LOST`, `INVALID_HOMOGRAPHY`, `WARPED_MASK_EMPTY`, or `OK` for each frame.
-- Reports reacquisition attempts. It never invents skier pixels from a position prediction alone.
+## New V6.4 functionality
+- Adds `equipment.js`, a **conservative experimental mask enhancer** for skier-adjacent snow spray / equipment.
+- The enhancer starts from the V6.3 tracked person mask and looks only near its lower half for bright pixels whose luminance changed from the previous sampled B frame.
+- New pixels use low alpha and are sourced from the current B frame. No artificial snow is generated.
+- Adds adjustable spray search padding (default 10 analysis pixels) and motion threshold (default 36).
+- Adds a separate spray candidate mask diagnostic panel, extra pixel counts, and CSV column.
+- A remains the only full-frame 1280x720 background. The B layer is warped with the existing ORB/RANSAC homography.
 
-## Preserved / limitations
-- The OpenCV Worker and existing background registration algorithm are unchanged from V6.2.
-- This is **not** a trained skier instance segmenter. A nonempty MediaPipe mask may be background or the wrong person; B may still disappear. Skis, poles and snow spray remain experimental/unsupported.
-- Five diagnostic panels remain, but the B warped layer is a 640x360 diagnostic upscaled to the 1280x720 preview, not a full-HD B cutout.
-- Max 5 seconds at 2-10 FPS. No full-length export, automatic gate time alignment or guaranteed real-time playback.
-- `vendor/opencv.js` and `vendor/selfie_segmenter.tflite` are not bundled. The build copies them if present, otherwise downloads at build time; the official OpenCV download may time out in Cloudflare.
-- JavaScript syntax, archive integrity and deterministic tracker tests are performed. Actual Firefox/Cloudflare processing is **not yet verified**.
+## Limitations
+- This is NOT a ski-specific segmentation model. The heuristic cannot reliably distinguish camera panning, flags, snow texture, skis or snow spray. It may introduce false positives or miss actual spray.
+- The bright-motion check is **not camera-motion compensated**. It is intentionally restricted to a small region around the tracked person and should be treated as a candidate mask only.
+- The previous V6.3 tracking improvements do not guarantee that the selected region is the correct skier.
+- The final B layer is still rendered at 640x360 and upscaled to 1280x720 for diagnostic use. It is not a true HD B cutout.
+- Diagnostic runs are limited to 5 seconds at 2-10 FPS. No full-video streaming encoder or automatic gate-event synchronization.
+- The ZIP does not bundle OpenCV.js or the MediaPipe model binary. Cloudflare build downloads them if not already present in `vendor/`; previous OpenCV download timeouts remain a risk.
+- Syntax, archive integrity and isolated mask-enhancer tests passed. Cloudflare build and Firefox end-to-end video processing are not verified.
 
-## Deploy
-Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Do not overwrite a known-good main version until tested.
+## Deployment
+Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Keep a known-good V6.3 deployment before changing production `main`.
 
-## Regression test
-Use the same A/B videos, 3s, 5 FPS, confidence 0.40 as V6.2. Compare V6.2 baseline (16 frames; 10 Tracker lost; 11 warped B invisible; 0 background match failures). V6.3 aims for <=3 lost and <=3 invisible frames but those are acceptance targets, not guaranteed outcomes. Inspect whether the selected mask is actually the skier, not just whether a nonempty mask is returned.
+## Recommended comparison
+Use the same clips and V6.3 baseline parameters: A start 0, B start 0.5, duration 3 seconds, 5 FPS, person confidence 0.4. Start with spray padding 10 and motion threshold 36. Compare frame 1, frame 8 and frame 16. Check whether the new spray mask contains actual snow spray, or incorrectly includes static gates/background. Confirm that V6.3 tracking loss remains low.
