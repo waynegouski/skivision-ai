@@ -1,24 +1,22 @@
-# SkiVision AI V5.6.7a Adaptive Alignment Fallback
+# SkiVision AI V5.2.1c Frame-Locked Registration Diagnostic
 
-Based on the complete V5.6.7 source, which itself preserved the V5.6.6 Player UI.
+## Fixes
+- Each A/B frame pair is explicitly seeked to matching timestamps and captured together.
+- The worker computes ORB + RANSAC homography for THAT frame pair. The exact captured B frame is warped into the exact captured A frame. No stale homography or prior warped frame is used on later video frames.
+- Pause and end preserve the last composited frame indefinitely; B does not disappear after one second.
+- Top-of-page preview, 0.5-second stepping and current A/B timestamps make middle-of-run issues easier to inspect.
+- Keeps the already tested callback-style OpenCV.js Worker initialization and Cloudflare Pages local hosting.
 
-## Improvements
-- First attempts strict mutual ORB matching with spatial balancing and RANSAC.
-- If strict matching fails, retries the same frame pair with the earlier forward-only Lowe-ratio ORB matching strategy, with bounded but more permissive checks (>=18 inliers, <=4.5 px median error, >=18% horizontal and >=15% vertical coverage).
-- Both modes reject non-finite or implausibly scaled homographies. A failed frame is not falsely labeled aligned.
-- Automatic initial time search now checks B from -2 to +2 seconds around the user-specified B start, in 0.25-second steps, bounded by video duration.
-- Diagnostics distinguish strict success, fallback success, and the reason both failed. The selected B start is shown.
-- Retains V5.6.6 player, timeline, independent opacity sliders, 1280x720 preview and WebM experiment.
-
-## Limitations
-- This is NOT semantic gate recognition or automatic gate-crossing synchronization. It searches shared background features, not the earliest actual skier crossing.
-- Forward-only fallback can introduce incorrect correspondences; thresholds are still checked and the visual gate edges must be reviewed.
-- Search only varies B's start around a fixed A start. It cannot guarantee a match for different viewpoints or non-overlapping video sections.
-- A high RANSAC inlier count does not prove gate alignment when cameras have parallax.
-- Cloudflare build and Firefox video tests have NOT been performed. JavaScript syntax and ZIP integrity are checked.
+## Important scope
+- This is **frame-locked, compute-paced diagnostic playback**, NOT real-time 30 FPS video. Every displayed frame waits for ORB registration and browser video seeking. Playback can be much slower than normal.
+- Lucas-Kanade optical flow is NOT implemented. This version removes stale-frame display artifacts first. A future version can add flow after confirming OpenCV.js has calcOpticalFlowPyrLK.
+- The B start offset is still manual and fixed. Different camera panning and different gate crossing times may still produce double gates, even with per-frame homography.
+- Homography cannot fully correct parallax from different camera positions.
+- Full-frame overlay is for diagnosis only, NOT the final single-background two-skier composite. No skier segmentation or export.
+- Source passed syntax and archive checks but has not been end-to-end tested in Firefox.
 
 ## Deploy
-Extract all files, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Prefer a preview branch; `main` updates production.
+Extract all files to a new GitHub preview branch `v5.2.1c-frame-lock`, keeping `scripts/build.mjs` in its folder. Cloudflare Pages: build command `npm run build`, output `dist`, root default. Do not merge to main until verified.
 
 ## Test
-Use 418_8693.mov and 416_6293.mov. Start with the same camera direction and time settings used in V5.6.6. Look for strict/fallback mode, inlier count, median error and whether the same gates actually overlap. Compare start/middle/end; do not treat a fallback success as proof of correct gate alignment.
+Upload `410_1923.mov` as A and `412_9330.mov` as B. Set A=0, B=0.5 seconds. Click Frame-Locked Continuous Registration and compare the same gates at the start, middle, and end. Pause: B should remain visible if that pair matched. If B disappears on a failed match, the status explicitly reports failure and shows A only.

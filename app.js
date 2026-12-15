@@ -1,59 +1,44 @@
 'use strict';
-const $=id=>document.getElementById(id),W=1280,H=720,SW=640,SH=360;
-const A=document.createElement('video'),B=document.createElement('video');[A,B].forEach(v=>{v.muted=true;v.playsInline=true;v.preload='auto'});
-const canvas=$('result'),ctx=canvas.getContext('2d'),sample=document.createElement('canvas');sample.width=SW;sample.height=SH;const sampleCtx=sample.getContext('2d',{willReadFrequently:true});
-let worker=null,ready=false,pending=null,requestId=0,frames=[],playing=false,analyzing=false,cancel=false,urls=[null,null],opacityA=1,opacityB=.7,config=null,playStart=0,pausedAt=0,raf=0,recorder=null,chunks=[],currentIndex=0;
-const say=(id,msg)=>$(id).textContent=msg;
-function controls(){const filesReady=Number.isFinite(A.duration)&&Number.isFinite(B.duration);$('analyze').disabled=!(ready&&filesReady);$('timeline').disabled=!frames.length;$('record').disabled=!frames.length}
-function initWorker(){const w=new Worker('./opencv-worker.js');worker=w;const timer=setTimeout(()=>{if(!ready)say('model','OpenCV Worker 初始化超过60秒')},60000);w.onmessage=e=>{const m=e.data;if(m.type==='ready'){ready=true;clearTimeout(timer);say('model','OpenCV Worker 已就绪');setLamp(true);controls()}else if(m.type==='error'){clearTimeout(timer);say('model','OpenCV: '+m.message);setLamp(false);pending?.reject(Error(m.message));pending=null}else if(m.type==='result'&&pending?.id===m.id){const p=pending;pending=null;p.resolve(m)}};w.onerror=e=>say('model','Worker script error: '+e.message);setLamp(false)}
-function stopPlayback(){playing=false;cancelAnimationFrame(raf)}
-function setLamp(ok){const lamp=$('modelLamp');lamp.classList.toggle('green',ok);lamp.classList.toggle('red',!ok);lamp.setAttribute('aria-label',ok?'OpenCV 已就绪':'OpenCV 未就绪')}
-$('fps').addEventListener('input',()=>{$('fpsValue').textContent=$('fps').value+' FPS';updateMaxDuration()});
-$('duration').addEventListener('input',()=>{$('durationValue').textContent=Number($('duration').value).toFixed(1)+' 秒'});
-function upload(id,v,i){$(id).addEventListener('change',()=>{const f=$(id).files?.[0];if(!f)return;const suffix=i?'B':'A';const prog=$('uploadProgress'+suffix),label=$('upload'+suffix);prog.value=10;label.textContent=`视频 ${suffix}：文件已选择，正在读取元数据（${(f.size/1048576).toFixed(1)} MB）`;if(urls[i])URL.revokeObjectURL(urls[i]);urls[i]=URL.createObjectURL(f);v.src=urls[i];v.load();frames=[];config=null;pausedAt=0;stopPlayback();controls();v.onloadedmetadata=()=>{prog.value=60;label.textContent=`视频 ${suffix}：元数据完成，正在解码首帧`};v.onloadeddata=()=>{prog.value=100;label.textContent=`视频 ${suffix}：就绪 ${v.duration.toFixed(2)}秒 / ${v.videoWidth}×${v.videoHeight}`;say('files','视频 A/B 读取状态见上方');updateMaxDuration();controls()};v.onerror=()=>{prog.value=0;label.textContent=`视频 ${suffix} 解码失败：${v.error?.code||'未知'}`}})}upload('fileA',A,0);upload('fileB',B,1);
-function updateMaxDuration(){if(!Number.isFinite(A.duration)||!Number.isFinite(B.duration))return;const x=Number($('startA').value)||0,y=Number($('startB').value)||0;const full=Math.max(0,Math.min(A.duration-x,B.duration-y)-.06);const d=$('duration');d.disabled=full<.5;d.max=String(Math.max(.5,full));d.min=String(Math.min(.5,full));if(!d.dataset.userChanged||Number(d.value)>full){d.value=String(Math.max(.1,full));}d.step='0.1';$('durationValue').textContent=Number(d.value).toFixed(1)+' 秒';$('maxDuration').textContent=`共同最长可用时长 ${full.toFixed(2)} 秒；高帧率长视频会占用大量内存。`}
-$('duration').addEventListener('change',()=>{$('duration').dataset.userChanged='yes'});for(const id of ['startA','startB'])$(id).addEventListener('input',updateMaxDuration);
-function settings(){if(!Number.isFinite(A.duration)||!Number.isFinite(B.duration)){say('analysis','请上传两段视频');return null}const x=Number($('startA').value),y=Number($('startB').value),fps=Number($('fps').value);if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=A.duration||y>=B.duration){say('analysis','起点超出视频范围');return null}const full=Math.max(0,Math.min(A.duration-x,B.duration-y)-.06);if(full<=0)return null;const duration=Math.max(.1,Math.min(full,Number($('duration').value)||full));const estimatedFrames=Math.floor(duration*fps)+1;if(estimatedFrames>450){say('analysis',`预计 ${estimatedFrames} 帧，可能耗尽浏览器内存；建议降低帧率或缩短时长。`)}return {x,y,duration,fps}}
-function seek(v,t){return new Promise((resolve,reject)=>{if(Math.abs(v.currentTime-t)<.02&&v.readyState>=2)return resolve();let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(timer);v.removeEventListener('seeked',finish);resolve()};v.addEventListener('seeked',finish);const timer=setTimeout(()=>{v.removeEventListener('seeked',finish);reject(Error('视频定位超时'))},4500);v.currentTime=t})}
-function getSample(v){sampleCtx.clearRect(0,0,SW,SH);sampleCtx.drawImage(v,0,0,SW,SH);return sampleCtx.getImageData(0,0,SW,SH)}
-function match(a,b){return new Promise((resolve,reject)=>{const id=++requestId;pending={id,resolve,reject};const aa=new Uint8Array(a.data),bb=new Uint8Array(b.data);worker.postMessage({type:'match',id,a:aa.buffer,b:bb.buffer,width:SW,height:SH},[aa.buffer,bb.buffer]);setTimeout(()=>{if(pending?.id===id){pending=null;reject(Error('配准超时'))}},15000)})}
-function project(h,x,y){const d=h[6]*x+h[7]*y+h[8];return Math.abs(d)<1e-8?null:[(h[0]*x+h[1]*y+h[2])/d,(h[3]*x+h[4]*y+h[5])/d]}
-function triangle(c,img,s,t){const [a,b,d]=s,[u,v,w]=t;const den=a[0]*(b[1]-d[1])+b[0]*(d[1]-a[1])+d[0]*(a[1]-b[1]);if(Math.abs(den)<1e-7)return;const ax=(u[0]*(b[1]-d[1])+v[0]*(d[1]-a[1])+w[0]*(a[1]-b[1]))/den,ay=(u[1]*(b[1]-d[1])+v[1]*(d[1]-a[1])+w[1]*(a[1]-b[1]))/den,bx=(u[0]*(d[0]-b[0])+v[0]*(a[0]-d[0])+w[0]*(b[0]-a[0]))/den,by=(u[1]*(d[0]-b[0])+v[1]*(a[0]-d[0])+w[1]*(b[0]-a[0]))/den;c.save();c.beginPath();c.moveTo(...u);c.lineTo(...v);c.lineTo(...w);c.closePath();c.clip();c.setTransform(ax,ay,bx,by,u[0]-ax*a[0]-bx*a[1],u[1]-ay*a[0]-by*a[1]);c.drawImage(img,0,0);c.restore()}
-function warpB(video,hLow){const result=document.createElement('canvas');result.width=W;result.height=H;const c=result.getContext('2d');if(!hLow)return result;const h=[hLow[0],hLow[1],hLow[2]*2,hLow[3],hLow[4],hLow[5]*2,hLow[6]/2,hLow[7]/2,hLow[8]];const source=document.createElement('canvas');source.width=W;source.height=H;source.getContext('2d').drawImage(video,0,0,W,H);
-const n=12;for(let y=0;y<n;y++)for(let x=0;x<n;x++){const p=[[x*W/n,y*H/n],[(x+1)*W/n,y*H/n],[(x+1)*W/n,(y+1)*H/n],[x*W/n,(y+1)*H/n]],q=p.map(v=>project(h,...v));if(q.some(v=>!v))continue;triangle(c,source,[p[0],p[1],p[2]],[q[0],q[1],q[2]]);triangle(c,source,[p[0],p[2],p[3]],[q[0],q[2],q[3]])}return result}
-function render(i){if(!frames.length)return;currentIndex=Math.max(0,Math.min(frames.length-1,i));$('timeline').value=String(currentIndex);$('timeValue').textContent=formatTime(currentIndex/(config?.fps||1))+' / '+formatTime((frames.length-1)/(config?.fps||1));const f=frames[currentIndex];ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);ctx.globalAlpha=opacityA;ctx.drawImage(f.a,0,0);if(f.b){ctx.globalAlpha=opacityB;ctx.drawImage(f.b,0,0)}ctx.globalAlpha=1;say('quality',`帧 ${currentIndex+1}/${frames.length} · ${f.t.toFixed(2)}s · ${f.quality}`)}
-function formatTime(sec){const m=Math.floor(sec/60),s=Math.floor(sec%60);return m+':'+String(s).padStart(2,'0')}
-function opacityControl(id,out,which){const el=$(id);el.addEventListener('input',()=>{const v=Math.max(0,Math.min(1,Number(el.value)/100));if(which==='a')opacityA=v;else opacityB=v;$(out).textContent=Math.round(v*100)+'%';render(currentIndex)})}
-opacityControl('opacityA','opacityAValue','a');opacityControl('opacityB','opacityBValue','b');
-async function autoFirstFrame(p){
- say('analysis','自动搜索共同背景：检查 B 起点前后 2 秒...');
- await seek(A,p.x);const a=getSample(A);let best=null,attempts=0,failures=[];
- const original=p.y;
- for(let step=-8;step<=8;step++){
-  if(cancel)break;
-  const candidate=original+step*.25;
-  if(candidate<0||candidate>=B.duration-.1)continue;
-  await seek(B,candidate);const b=getSample(B),m=await match(a,b);attempts++;
-  if(m.ok){const score=m.inliers/(1+m.medianError)*(m.mode==='strict'?1.05:1);
-   if(!best||score>best.score)best={candidate,score,mode:m.mode,inliers:m.inliers,median:m.medianError};
-  }else if(failures.length<3)failures.push(m.error||'unknown');
- }
- if(best){p.y=best.candidate;$('startB').value=p.y.toFixed(2);
-  say('analysis',`起点匹配：A ${p.x.toFixed(2)}s / B ${p.y.toFixed(2)}s，${best.mode}，${best.inliers} 内点，误差 ${best.median.toFixed(2)}px；检查 ${attempts} 组`);
- }else{say('analysis',`未找到可靠共同背景（${attempts} 组）；原因：${failures.join(' | ')}。保留原起点`)}
- const full=Math.min(A.duration-p.x,B.duration-p.y)-.06;
- p.duration=Math.min(p.duration,Math.max(0,full));updateMaxDuration();return p.duration>0;
-}
-$('cancel').onclick=()=>{cancel=true};
-$('analyze').onclick=async()=>{const p=settings();if(!p||analyzing)return;stopPlayback();analyzing=true;cancel=false;frames=[];config=p;pausedAt=0;controls();let lastH=null,good=0,fail=0;if(!await autoFirstFrame(p)){analyzing=false;controls();return}const count=Math.floor(p.duration*p.fps)+1;
-try{for(let i=0;i<count;i++){if(cancel)break;const t=Math.min(p.duration-.02,i/p.fps);await Promise.all([seek(A,p.x+t),seek(B,p.y+t)]);const a=getSample(A),b=getSample(B),m=await match(a,b);let Hmat=null,quality='';if(m.ok){let jump=0;if(lastH){for(const [x,y] of [[0,0],[SW,0],[0,SH],[SW,SH],[SW/2,SH/2]]){const p0=project(lastH,x,y),p1=project(m.h,x,y);if(p0&&p1)jump=Math.max(jump,Math.hypot(p0[0]-p1[0],p0[1]-p1[1]))}}if(lastH&&jump>100){fail++;quality='异常变换跳变 '+jump.toFixed(0)+'px，隐藏B'}else{Hmat=m.h;lastH=m.h;good++;quality=`${m.mode||"unknown"}：内点 ${m.inliers}，误差 ${m.medianError.toFixed(2)}px${m.strictReason?"；严格模式拒绝："+m.strictReason:""}`}}else{fail++;quality='严格及回退均失败：'+(m.error||'未知原因')}
-const aCanvas=document.createElement('canvas');aCanvas.width=W;aCanvas.height=H;aCanvas.getContext('2d').drawImage(A,0,0,W,H);frames.push({t,a:aCanvas,b:Hmat?warpB(B,Hmat):null,quality});$('progress').value=Math.round(100*(i+1)/count);say('analysis',`已分析 ${i+1}/${count} 帧；成功 ${good}，失败 ${fail}`);await new Promise(r=>setTimeout(r,0))}}
-catch(e){say('analysis','分析中断：'+e.message)}finally{analyzing=false;controls();if(frames.length){$('timeline').max=String(frames.length-1);$('timeline').disabled=false;render(0);say('playState','分析结束。切换模式和透明度不会重新计算背景配准。')}}};
-function finish(){stopPlayback();render(frames.length-1);pausedAt=0;if(recorder&&recorder.state!=='inactive')recorder.stop();say('playState','播放结束，最后画面已保留')}
-function tick(now){if(!playing)return;const t=(now-playStart)/1000+pausedAt;render(Math.floor(t*config.fps));if(t>=(frames.length-1)/config.fps){finish();return}raf=requestAnimationFrame(tick)}
-function togglePlayback(){if(!frames.length)return;if(playing){pausedAt=Math.min((frames.length-1)/config.fps,(performance.now()-playStart)/1000+pausedAt);stopPlayback();say('playState','已暂停，画面保留')}else{if(pausedAt>=(frames.length-1)/config.fps)pausedAt=0;playing=true;playStart=performance.now();raf=requestAnimationFrame(tick);say('playState','播放中')}}
-canvas.addEventListener('click',togglePlayback);canvas.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();togglePlayback()}});
-$('timeline').addEventListener('input',()=>{stopPlayback();currentIndex=Number($('timeline').value);pausedAt=currentIndex/(config?.fps||1);render(currentIndex)});
-async function downloadWebM(){if(!frames.length||recorder)return;if(!canvas.captureStream||typeof MediaRecorder==='undefined'){say('playState','浏览器不支持录制');return}const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));if(!mime){say('playState','WebM 编码不可用');return}stopPlayback();pausedAt=0;render(0);const stream=canvas.captureStream(config.fps);chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime});recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=()=>{const url=URL.createObjectURL(new Blob(chunks,{type:mime})),link=document.createElement('a');link.href=url;link.download='SkiVision_V5_6_7a_Adaptive.webm';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);stream.getTracks().forEach(t=>t.stop());recorder=null};recorder.start(250);playing=true;playStart=performance.now();raf=requestAnimationFrame(tick);say('playState','正在生成下载视频...')}
-$('record').onclick=downloadWebM;
-initWorker();
+// Frame-locked diagnostic registration: each displayed A/B pair is matched before display.
+const $=id=>document.getElementById(id),W=480,H=270;
+const A=document.createElement('video'),B=document.createElement('video');
+[A,B].forEach(v=>{v.muted=true;v.playsInline=true;v.preload='auto'});
+const ca=$('canvasA'),cb=$('canvasB'),out=$('output'),top=$('topOutput');
+const ac=ca.getContext('2d',{willReadFrequently:true}),bc=cb.getContext('2d',{willReadFrequently:true}),oc=out.getContext('2d'),tc=top.getContext('2d');
+let worker=null,ready=false,pending=null,serial=0,playing=false,busy=false,urls=[null,null],lastFrame=null,success=0,failed=0,timeout=null,currentA=null,currentB=null;
+const status=s=>$('resultStatus').textContent=s,cvstatus=s=>$('cvState').textContent=s;
+function settings(){if(!Number.isFinite(A.duration)||!Number.isFinite(B.duration)){status('请先上传两段视频');return null}let x=Number($('startA').value),y=Number($('startB').value);if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=A.duration||y>=B.duration){status('起点超出视频范围');return null}return {x,y,min:Math.max(15,Math.min(150,Number($('minInliers').value)||30)),step:Math.max(.1,Math.min(1,(Number($('interval').value)||500)/1000))}}
+function update(){const ok=ready&&Number.isFinite(A.duration)&&Number.isFinite(B.duration);$('play').disabled=!ok;$('single').disabled=!ok}
+function terminate(){playing=false;serial++;if(worker)worker.terminate();worker=null;ready=false;pending=null;busy=false;if(timeout)clearTimeout(timeout);update()}
+function startWorker(){terminate();cvstatus('正在后台初始化 OpenCV.js...');const w=new Worker('./opencv-worker.js');worker=w;
+ w.onmessage=e=>{if(worker!==w)return;const m=e.data;if(m.type==='progress'){$('stage').textContent=m.stage+': '+(m.message||'')}
+ else if(m.type==='ready'){ready=true;clearTimeout(timeout);cvstatus('✅ OpenCV Worker 已初始化');update()}
+ else if(m.type==='error'){cvstatus('❌ Worker 错误');$('stage').textContent=m.message||'';if(pending){pending.reject(Error(m.message||'Worker error'));pending=null}}
+ else if(m.type==='result'){if(pending&&m.id===pending.id){let p=pending;pending=null;p.resolve(m)}}};
+ w.onerror=e=>{cvstatus('❌ Worker 脚本错误');$('stage').textContent=e.message||''};
+ timeout=setTimeout(()=>{if(!ready&&worker===w){cvstatus('❌ 初始化超时');terminate()}},60000)}
+$('restart').onclick=startWorker;
+function upload(id,v,i){$(id).addEventListener('change',()=>{const f=$(id).files?.[0];if(!f)return;if(urls[i])URL.revokeObjectURL(urls[i]);urls[i]=URL.createObjectURL(f);v.src=urls[i];v.load();playing=false;serial++;v.onloadedmetadata=()=>{update();status('视频就绪，请点击连续自动配准')};v.onerror=()=>status('视频无法解码')})}
+upload('fileA',A,0);upload('fileB',B,1);
+function seek(v,t){return new Promise((resolve,reject)=>{if(Math.abs(v.currentTime-t)<.025)return resolve();let finished=false;const done=()=>{if(finished)return;finished=true;v.removeEventListener('seeked',done);clearTimeout(timer);resolve()};v.addEventListener('seeked',done);const timer=setTimeout(()=>{v.removeEventListener('seeked',done);reject(Error('视频定位超时'))},3000);v.currentTime=t})}
+function project(h,x,y){const d=h[6]*x+h[7]*y+h[8];return Math.abs(d)>1e-8?[(h[0]*x+h[1]*y+h[2])/d,(h[3]*x+h[4]*y+h[5])/d]:null}
+function triangle(c,src,dst,img){const [a,b,d]=src,[u,v,w]=dst,den=a[0]*(b[1]-d[1])+b[0]*(d[1]-a[1])+d[0]*(a[1]-b[1]);if(Math.abs(den)<.001)return;
+ const ax=(u[0]*(b[1]-d[1])+v[0]*(d[1]-a[1])+w[0]*(a[1]-b[1]))/den,ay=(u[1]*(b[1]-d[1])+v[1]*(d[1]-a[1])+w[1]*(a[1]-b[1]))/den;
+ const bx=(u[0]*(d[0]-b[0])+v[0]*(a[0]-d[0])+w[0]*(b[0]-a[0]))/den,by=(u[1]*(d[0]-b[0])+v[1]*(a[0]-d[0])+w[1]*(b[0]-a[0]))/den;
+ const tx=u[0]-ax*a[0]-bx*a[1],ty=u[1]-ay*a[0]-by*a[1];c.save();c.beginPath();c.moveTo(...u);c.lineTo(...v);c.lineTo(...w);c.closePath();c.clip();c.setTransform(ax,ay,bx,by,tx,ty);c.drawImage(img,0,0,W,H);c.restore()}
+function showFrame(aImg,bImg,Hmat){oc.setTransform(1,0,0,1,0,0);oc.clearRect(0,0,W,H);oc.putImageData(aImg,0,0);if(Hmat){const image=document.createElement('canvas');image.width=W;image.height=H;image.getContext('2d').putImageData(bImg,0,0);oc.globalAlpha=.5;const n=8;for(let y=0;y<n;y++)for(let x=0;x<n;x++){const p=[[x*W/n,y*H/n],[(x+1)*W/n,y*H/n],[(x+1)*W/n,(y+1)*H/n],[x*W/n,(y+1)*H/n]],q=p.map(v=>project(Hmat,...v));if(q.some(v=>!v))continue;triangle(oc,[p[0],p[1],p[2]],[q[0],q[1],q[2]],image);triangle(oc,[p[0],p[2],p[3]],[q[0],q[2],q[3]],image)}oc.globalAlpha=1}
+ lastFrame=oc.getImageData(0,0,W,H);tc.putImageData(lastFrame,0,0)}
+function sendMatch(aImg,bImg,min){return new Promise((resolve,reject)=>{if(!worker||!ready)return reject(Error('Worker 未就绪'));const id=++serial;pending={id,resolve,reject};const aa=new Uint8Array(aImg.data),bb=new Uint8Array(bImg.data);worker.postMessage({type:'match',id,a:aa.buffer,b:bb.buffer,width:W,height:H,minInliers:min},[aa.buffer,bb.buffer]);setTimeout(()=>{if(pending?.id===id){pending=null;reject(Error('匹配超时'))}},12000)})}
+async function processPair(t,s){if(busy)return false;busy=true;try{const btime=s.y+(t-s.x);if(t<0||t>=A.duration||btime<0||btime>=B.duration)return false;
+ await Promise.all([seek(A,t),seek(B,btime)]);ac.drawImage(A,0,0,W,H);bc.drawImage(B,0,0,W,H);const a=ac.getImageData(0,0,W,H),b=bc.getImageData(0,0,W,H);
+ const m=await sendMatch(a,b,s.min);if(m.ok){success++;showFrame(a,b,m.H);$('quality').textContent='配准成功';$('inliers').textContent=m.inliers;$('candidates').textContent=m.candidates;status(`A ${t.toFixed(2)}s / B ${btime.toFixed(2)}s：${m.inliers} 内点，中位误差 ${m.medianError.toFixed(2)}px`)}else{failed++;showFrame(a,b,null);$('quality').textContent='失败（仅A）';status('配准失败：'+m.reason)}
+ $('success').textContent=success;$('failed').textContent=failed;return true;
+ }catch(e){status('处理失败：'+e.message);return false}finally{busy=false}}
+async function reset(){playing=false;const s=settings();if(!s)return;success=failed=0;$('success').textContent='0';$('failed').textContent='0';await processPair(s.x,s)}
+$('reset').onclick=reset;$('single').onclick=async()=>{const s=settings();if(s)await processPair(A.currentTime,s)};
+$('pause').onclick=()=>{playing=false;status('已暂停，最后合成帧保持显示，不会因超时消失')};
+$('freeze').onclick=()=>{playing=false;status('画面已冻结')};
+async function step(d){playing=false;const s=settings();if(s)await processPair(Math.max(s.x,Math.min(A.duration-.05,A.currentTime+d)),s)}
+$('backStep').onclick=()=>step(-.5);$('forwardStep').onclick=()=>step(.5);
+$('play').onclick=async()=>{const s=settings();if(!s||playing)return;playing=true;status('帧锁定模式：每帧完成配准后才前进，速度取决于 CPU');let t=Math.max(s.x,A.currentTime);while(playing){const ok=await processPair(t,s);if(!ok){playing=false;break}t+=s.step;if(t>=A.duration||s.y+t-s.x>=B.duration){playing=false;status('播放结束，已保留最后一帧合成结果');break}await new Promise(r=>setTimeout(r,0))}};
+startWorker();
