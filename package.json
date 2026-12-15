@@ -1,1 +1,1 @@
-{"name":"skivision-v6-4-equipment-spray","version":"6.4.0-beta.1","private":true,"dependencies":{"@mediapipe/tasks-vision":"0.10.35"},"scripts":{"build":"node scripts/build.mjs"}}
+{"name":"skivision-v6-4a-spray-review","version":"6.4.1-beta.1","private":true,"dependencies":{"@mediapipe/tasks-vision":"0.10.35"},"scripts":{"build":"node scripts/build.mjs"}}
