@@ -1,44 +1,28 @@
 'use strict';
-// Frame-locked diagnostic registration: each displayed A/B pair is matched before display.
-const $=id=>document.getElementById(id),W=480,H=270;
-const A=document.createElement('video'),B=document.createElement('video');
+const $=id=>document.getElementById(id),W=480,H=270,A=document.createElement('video'),B=document.createElement('video');
 [A,B].forEach(v=>{v.muted=true;v.playsInline=true;v.preload='auto'});
-const ca=$('canvasA'),cb=$('canvasB'),out=$('output'),top=$('topOutput');
-const ac=ca.getContext('2d',{willReadFrequently:true}),bc=cb.getContext('2d',{willReadFrequently:true}),oc=out.getContext('2d'),tc=top.getContext('2d');
-let worker=null,ready=false,pending=null,serial=0,playing=false,busy=false,urls=[null,null],lastFrame=null,success=0,failed=0,timeout=null,currentA=null,currentB=null;
-const status=s=>$('resultStatus').textContent=s,cvstatus=s=>$('cvState').textContent=s;
-function settings(){if(!Number.isFinite(A.duration)||!Number.isFinite(B.duration)){status('请先上传两段视频');return null}let x=Number($('startA').value),y=Number($('startB').value);if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=A.duration||y>=B.duration){status('起点超出视频范围');return null}return {x,y,min:Math.max(15,Math.min(150,Number($('minInliers').value)||30)),step:Math.max(.1,Math.min(1,(Number($('interval').value)||500)/1000))}}
-function update(){const ok=ready&&Number.isFinite(A.duration)&&Number.isFinite(B.duration);$('play').disabled=!ok;$('single').disabled=!ok}
-function terminate(){playing=false;serial++;if(worker)worker.terminate();worker=null;ready=false;pending=null;busy=false;if(timeout)clearTimeout(timeout);update()}
-function startWorker(){terminate();cvstatus('正在后台初始化 OpenCV.js...');const w=new Worker('./opencv-worker.js');worker=w;
- w.onmessage=e=>{if(worker!==w)return;const m=e.data;if(m.type==='progress'){$('stage').textContent=m.stage+': '+(m.message||'')}
- else if(m.type==='ready'){ready=true;clearTimeout(timeout);cvstatus('✅ OpenCV Worker 已初始化');update()}
- else if(m.type==='error'){cvstatus('❌ Worker 错误');$('stage').textContent=m.message||'';if(pending){pending.reject(Error(m.message||'Worker error'));pending=null}}
- else if(m.type==='result'){if(pending&&m.id===pending.id){let p=pending;pending=null;p.resolve(m)}}};
- w.onerror=e=>{cvstatus('❌ Worker 脚本错误');$('stage').textContent=e.message||''};
- timeout=setTimeout(()=>{if(!ready&&worker===w){cvstatus('❌ 初始化超时');terminate()}},60000)}
-$('restart').onclick=startWorker;
-function upload(id,v,i){$(id).addEventListener('change',()=>{const f=$(id).files?.[0];if(!f)return;if(urls[i])URL.revokeObjectURL(urls[i]);urls[i]=URL.createObjectURL(f);v.src=urls[i];v.load();playing=false;serial++;v.onloadedmetadata=()=>{update();status('视频就绪，请点击连续自动配准')};v.onerror=()=>status('视频无法解码')})}
+const ac=$('canvasA').getContext('2d',{willReadFrequently:true}),bc=$('canvasB').getContext('2d',{willReadFrequently:true}),ctx=$('result').getContext('2d');
+let worker=null,ready=false,pending=null,id=0,playing=false,busy=false,urls=[null,null],frame=null,loop=0;
+const status=s=>$('status').textContent=s;
+function buttons(){$('play').disabled=!(ready&&Number.isFinite(A.duration)&&Number.isFinite(B.duration))}
+function startWorker(){worker?.terminate();ready=false;buttons();$('model').textContent='正在初始化 OpenCV Worker...';const w=new Worker('./opencv-worker.js');worker=w;const timer=setTimeout(()=>{if(!ready&&worker===w){$('model').textContent='❌ 初始化超过60秒';w.terminate()}},60000);
+ w.onmessage=e=>{if(worker!==w)return;const m=e.data;if(m.type==='ready'){clearTimeout(timer);ready=true;$('model').textContent='✅ OpenCV Worker 初始化成功';buttons()}else if(m.type==='error'){clearTimeout(timer);$('model').textContent='❌ '+m.message;pending?.reject(Error(m.message));pending=null}else if(m.type==='result'&&pending?.id===m.id){const p=pending;pending=null;p.resolve(m)}};
+ w.onerror=e=>{$('model').textContent='❌ Worker 脚本错误：'+e.message;clearTimeout(timer)}}
+$('retry').onclick=startWorker;
+function upload(el,v,i){$(el).addEventListener('change',()=>{const f=$(el).files?.[0];if(!f)return;if(urls[i])URL.revokeObjectURL(urls[i]);urls[i]=URL.createObjectURL(f);v.src=urls[i];v.load();playing=false;v.onloadedmetadata=()=>{$('videoState').textContent=`${i?'B':'A'} 已加载 ${v.duration.toFixed(2)} 秒；请上传两段视频后开始配准`;buttons();v.addEventListener('loadeddata',drawOriginal,{once:true})};v.onerror=()=>{$('videoState').textContent=`${i?'B':'A'} 解码失败：${v.error?.code||'未知'}`}})}
 upload('fileA',A,0);upload('fileB',B,1);
-function seek(v,t){return new Promise((resolve,reject)=>{if(Math.abs(v.currentTime-t)<.025)return resolve();let finished=false;const done=()=>{if(finished)return;finished=true;v.removeEventListener('seeked',done);clearTimeout(timer);resolve()};v.addEventListener('seeked',done);const timer=setTimeout(()=>{v.removeEventListener('seeked',done);reject(Error('视频定位超时'))},3000);v.currentTime=t})}
-function project(h,x,y){const d=h[6]*x+h[7]*y+h[8];return Math.abs(d)>1e-8?[(h[0]*x+h[1]*y+h[2])/d,(h[3]*x+h[4]*y+h[5])/d]:null}
-function triangle(c,src,dst,img){const [a,b,d]=src,[u,v,w]=dst,den=a[0]*(b[1]-d[1])+b[0]*(d[1]-a[1])+d[0]*(a[1]-b[1]);if(Math.abs(den)<.001)return;
- const ax=(u[0]*(b[1]-d[1])+v[0]*(d[1]-a[1])+w[0]*(a[1]-b[1]))/den,ay=(u[1]*(b[1]-d[1])+v[1]*(d[1]-a[1])+w[1]*(a[1]-b[1]))/den;
- const bx=(u[0]*(d[0]-b[0])+v[0]*(a[0]-d[0])+w[0]*(b[0]-a[0]))/den,by=(u[1]*(d[0]-b[0])+v[1]*(a[0]-d[0])+w[1]*(b[0]-a[0]))/den;
- const tx=u[0]-ax*a[0]-bx*a[1],ty=u[1]-ay*a[0]-by*a[1];c.save();c.beginPath();c.moveTo(...u);c.lineTo(...v);c.lineTo(...w);c.closePath();c.clip();c.setTransform(ax,ay,bx,by,tx,ty);c.drawImage(img,0,0,W,H);c.restore()}
-function showFrame(aImg,bImg,Hmat){oc.setTransform(1,0,0,1,0,0);oc.clearRect(0,0,W,H);oc.putImageData(aImg,0,0);if(Hmat){const image=document.createElement('canvas');image.width=W;image.height=H;image.getContext('2d').putImageData(bImg,0,0);oc.globalAlpha=.5;const n=8;for(let y=0;y<n;y++)for(let x=0;x<n;x++){const p=[[x*W/n,y*H/n],[(x+1)*W/n,y*H/n],[(x+1)*W/n,(y+1)*H/n],[x*W/n,(y+1)*H/n]],q=p.map(v=>project(Hmat,...v));if(q.some(v=>!v))continue;triangle(oc,[p[0],p[1],p[2]],[q[0],q[1],q[2]],image);triangle(oc,[p[0],p[2],p[3]],[q[0],q[2],q[3]],image)}oc.globalAlpha=1}
- lastFrame=oc.getImageData(0,0,W,H);tc.putImageData(lastFrame,0,0)}
-function sendMatch(aImg,bImg,min){return new Promise((resolve,reject)=>{if(!worker||!ready)return reject(Error('Worker 未就绪'));const id=++serial;pending={id,resolve,reject};const aa=new Uint8Array(aImg.data),bb=new Uint8Array(bImg.data);worker.postMessage({type:'match',id,a:aa.buffer,b:bb.buffer,width:W,height:H,minInliers:min},[aa.buffer,bb.buffer]);setTimeout(()=>{if(pending?.id===id){pending=null;reject(Error('匹配超时'))}},12000)})}
-async function processPair(t,s){if(busy)return false;busy=true;try{const btime=s.y+(t-s.x);if(t<0||t>=A.duration||btime<0||btime>=B.duration)return false;
- await Promise.all([seek(A,t),seek(B,btime)]);ac.drawImage(A,0,0,W,H);bc.drawImage(B,0,0,W,H);const a=ac.getImageData(0,0,W,H),b=bc.getImageData(0,0,W,H);
- const m=await sendMatch(a,b,s.min);if(m.ok){success++;showFrame(a,b,m.H);$('quality').textContent='配准成功';$('inliers').textContent=m.inliers;$('candidates').textContent=m.candidates;status(`A ${t.toFixed(2)}s / B ${btime.toFixed(2)}s：${m.inliers} 内点，中位误差 ${m.medianError.toFixed(2)}px`)}else{failed++;showFrame(a,b,null);$('quality').textContent='失败（仅A）';status('配准失败：'+m.reason)}
- $('success').textContent=success;$('failed').textContent=failed;return true;
- }catch(e){status('处理失败：'+e.message);return false}finally{busy=false}}
-async function reset(){playing=false;const s=settings();if(!s)return;success=failed=0;$('success').textContent='0';$('failed').textContent='0';await processPair(s.x,s)}
-$('reset').onclick=reset;$('single').onclick=async()=>{const s=settings();if(s)await processPair(A.currentTime,s)};
-$('pause').onclick=()=>{playing=false;status('已暂停，最后合成帧保持显示，不会因超时消失')};
-$('freeze').onclick=()=>{playing=false;status('画面已冻结')};
-async function step(d){playing=false;const s=settings();if(s)await processPair(Math.max(s.x,Math.min(A.duration-.05,A.currentTime+d)),s)}
-$('backStep').onclick=()=>step(-.5);$('forwardStep').onclick=()=>step(.5);
-$('play').onclick=async()=>{const s=settings();if(!s||playing)return;playing=true;status('帧锁定模式：每帧完成配准后才前进，速度取决于 CPU');let t=Math.max(s.x,A.currentTime);while(playing){const ok=await processPair(t,s);if(!ok){playing=false;break}t+=s.step;if(t>=A.duration||s.y+t-s.x>=B.duration){playing=false;status('播放结束，已保留最后一帧合成结果');break}await new Promise(r=>setTimeout(r,0))}};
+function drawOriginal(){if(A.readyState>=2)ac.drawImage(A,0,0,W,H);if(B.readyState>=2)bc.drawImage(B,0,0,W,H)}
+function settings(){if(!Number.isFinite(A.duration)||!Number.isFinite(B.duration)){status('请先上传两段视频');return null}const x=Number($('startA').value),y=Number($('startB').value),step=Math.min(1,Math.max(.1,Number($('stepSize').value)||.5));if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=A.duration||y>=B.duration){status('起点超出视频范围');return null}return {x,y,step}}
+function seek(v,t){return new Promise((resolve,reject)=>{if(Math.abs(v.currentTime-t)<.025&&v.readyState>=2)return resolve();let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(timer);v.removeEventListener('seeked',finish);resolve()};v.addEventListener('seeked',finish);const timer=setTimeout(()=>{v.removeEventListener('seeked',finish);reject(Error('视频定位超时'))},3500);v.currentTime=t})}
+function match(a,b){return new Promise((resolve,reject)=>{const request=++id;pending={id:request,resolve,reject};const aa=new Uint8Array(a.data),bb=new Uint8Array(b.data);worker.postMessage({type:'match',id:request,a:aa.buffer,b:bb.buffer,width:W,height:H},[aa.buffer,bb.buffer]);setTimeout(()=>{if(pending?.id===request){pending=null;reject(Error('匹配超时'))}},12000)})}
+function project(h,x,y){const d=h[6]*x+h[7]*y+h[8];return Math.abs(d)<1e-8?null:[(h[0]*x+h[1]*y+h[2])/d,(h[3]*x+h[4]*y+h[5])/d]}
+function triangle(c,src,dst,img){const [a,b,d]=src,[u,v,w]=dst,den=a[0]*(b[1]-d[1])+b[0]*(d[1]-a[1])+d[0]*(a[1]-b[1]);if(Math.abs(den)<1e-5)return;const ax=(u[0]*(b[1]-d[1])+v[0]*(d[1]-a[1])+w[0]*(a[1]-b[1]))/den,ay=(u[1]*(b[1]-d[1])+v[1]*(d[1]-a[1])+w[1]*(a[1]-b[1]))/den,bx=(u[0]*(d[0]-b[0])+v[0]*(a[0]-d[0])+w[0]*(b[0]-a[0]))/den,by=(u[1]*(d[0]-b[0])+v[1]*(a[0]-d[0])+w[1]*(b[0]-a[0]))/den;c.save();c.beginPath();c.moveTo(...u);c.lineTo(...v);c.lineTo(...w);c.closePath();c.clip();c.setTransform(ax,ay,bx,by,u[0]-ax*a[0]-bx*a[1],u[1]-ay*a[0]-by*a[1]);c.drawImage(img,0,0,W,H);c.restore()}
+function composite(a,b,H){ctx.setTransform(1,0,0,1,0,0);ctx.putImageData(a,0,0);if(H){const image=document.createElement('canvas');image.width=W;image.height=Hh;image.getContext('2d').putImageData(b,0,0);ctx.globalAlpha=.5;const n=8;for(let y=0;y<n;y++)for(let x=0;x<n;x++){const p=[[x*W/n,y*Hh/n],[(x+1)*W/n,y*Hh/n],[(x+1)*W/n,(y+1)*Hh/n],[x*W/n,(y+1)*Hh/n]],q=p.map(v=>project(H,...v));if(q.some(v=>!v))continue;triangle(ctx,[p[0],p[1],p[2]],[q[0],q[1],q[2]],image);triangle(ctx,[p[0],p[2],p[3]],[q[0],q[2],q[3]],image)}ctx.globalAlpha=1}frame=ctx.getImageData(0,0,W,Hh)}
+const Hh=H;
+async function process(t,s){if(busy||!ready)return false;busy=true;try{const tb=s.y+t-s.x;if(t>=A.duration||tb>=B.duration||tb<0)return false;await Promise.all([seek(A,t),seek(B,tb)]);drawOriginal();const a=ac.getImageData(0,0,W,H),b=bc.getImageData(0,0,W,H),m=await match(a,b);composite(a,b,m.ok?m.H:null);$('metrics').textContent=m.ok?`A ${t.toFixed(2)}s / B ${tb.toFixed(2)}s · ${m.inliers} 内点 / ${m.candidates} 候选点`:`配准失败：${m.error}`;status(m.ok?'已显示当前帧配准结果':'当前帧仅显示 A');return true}catch(e){status('处理错误：'+e.message);return false}finally{busy=false}}
+$('pause').onclick=()=>{playing=false;status('已暂停，最后合成画面保留')};
+$('reset').onclick=async()=>{playing=false;const s=settings();if(s)await process(s.x,s)};
+async function step(d){playing=false;const s=settings();if(s)await process(Math.max(s.x,Math.min(A.duration-.05,A.currentTime+d)),s)}
+$('back').onclick=()=>step(-.5);$('next').onclick=()=>step(.5);
+$('play').onclick=async()=>{const s=settings();if(!s||playing)return;playing=true;let t=Math.max(s.x,A.currentTime);while(playing){const ok=await process(t,s);if(!ok){playing=false;break}t+=s.step;if(t>=A.duration||s.y+t-s.x>=B.duration){playing=false;status('播放结束，最后合成画面保留');break}await new Promise(r=>setTimeout(r,0))}};
 startWorker();
