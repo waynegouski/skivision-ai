@@ -1,26 +1,24 @@
-# SkiVision AI V6.2 B Capture Diagnostics
+# SkiVision AI V6.3 Tracker Recovery Beta
 
-This is a standalone diagnostic beta. It is not a new skier segmentation model or a full-video compositor.
+Based directly on the V6.2 B Capture Diagnostics source, preserving the five-panel diagnostic UI, 1280x720 A-only background, ORB/RANSAC Worker, video upload, per-frame stepping, and CSV export.
 
-## Five synchronized diagnostic views
-1. Video B original frame, verifying decoding and skier presence.
-2. Raw MediaPipe person confidence mask (white alpha).
-3. Tracked mask and selected bounding box, to reveal identity tracking loss.
-4. B layer after ORB/RANSAC B-to-A homography, to identify offscreen mapping.
-5. A-only HD background plus warped B layer.
+## V6.3 changes
+- Replaces the simple fixed-distance component tracker with a **constant-velocity Kalman-style filter**, dynamically expanded association radius, bounding-box IoU score, and candidate area-change penalty.
+- After three consecutive misses, attempts a bounded global reacquisition. It rejects implausibly distant candidates.
+- Adds explicit `raw_mask_pixels`, `tracker_pixels`, `tracker_state`, `warped_pixels`, and `reason` to per-frame CSV.
+- Shows `RAW_MASK_EMPTY`, `TRACKER_TARGET_LOST`, `INVALID_HOMOGRAPHY`, `WARPED_MASK_EMPTY`, or `OK` for each frame.
+- Reports reacquisition attempts. It never invents skier pixels from a position prediction alone.
 
-For each sampled frame, diagnostics record raw mask pixel count, tracker state, registration result and visible warped mask pixels. Export CSV for troubleshooting. A remains the only full-frame background.
+## Preserved / limitations
+- The OpenCV Worker and existing background registration algorithm are unchanged from V6.2.
+- This is **not** a trained skier instance segmenter. A nonempty MediaPipe mask may be background or the wrong person; B may still disappear. Skis, poles and snow spray remain experimental/unsupported.
+- Five diagnostic panels remain, but the B warped layer is a 640x360 diagnostic upscaled to the 1280x720 preview, not a full-HD B cutout.
+- Max 5 seconds at 2-10 FPS. No full-length export, automatic gate time alignment or guaranteed real-time playback.
+- `vendor/opencv.js` and `vendor/selfie_segmenter.tflite` are not bundled. The build copies them if present, otherwise downloads at build time; the official OpenCV download may time out in Cloudflare.
+- JavaScript syntax, archive integrity and deterministic tracker tests are performed. Actual Firefox/Cloudflare processing is **not yet verified**.
 
-## Important limitations
-- MediaPipe Selfie Segmenter is generic, not trained for distant skiing equipment or snow spray.
-- The tracker does not synthesize missing skier pixels. It intentionally outputs an empty mask when uncertain.
-- The 640x360 warped diagnostic layer is upscaled for the 1280x720 composite; this is for debugging, not final HD B extraction.
-- Manual A/B time offset, max five seconds and 2-10 FPS; no full-length export.
-- Cloudflare build uses local vendor assets if present; otherwise downloads OpenCV.js and selfie_segmenter.tflite and may time out.
-- JavaScript syntax and ZIP checks passed, but Cloudflare build and browser end-to-end processing have not been validated.
+## Deploy
+Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Do not overwrite a known-good main version until tested.
 
-## Deployment
-Upload extracted files to a preview branch, preserving scripts/build.mjs. Cloudflare Pages build command: npm run build; output directory: dist. Avoid overwriting working main until validated.
-
-## Test
-Upload your same A/B clips, set 3 seconds, 5 FPS, confidence 0.4. After analysis step through frames where B disappears. Compare raw mask, tracked mask, warped layer, and final composite. Download CSV. If raw mask is empty while B is visible in original, improve/replace segmentation; if tracked mask empty, fix tracking; if warped layer empty, fix homography; if layer visible but composite missing, fix compositing.
+## Regression test
+Use the same A/B videos, 3s, 5 FPS, confidence 0.40 as V6.2. Compare V6.2 baseline (16 frames; 10 Tracker lost; 11 warped B invisible; 0 background match failures). V6.3 aims for <=3 lost and <=3 invisible frames but those are acceptance targets, not guaranteed outcomes. Inspect whether the selected mask is actually the skier, not just whether a nonempty mask is returned.
