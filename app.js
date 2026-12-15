@@ -1,47 +1,44 @@
 'use strict';
-import {FilesetResolver,ObjectDetector} from './vendor/vision_bundle.mjs';
-const $=id=>document.getElementById(id),W=640,H=360,video=document.createElement('video'),canvas=$('canvas'),ctx=canvas.getContext('2d');
-video.muted=true;video.playsInline=true;video.preload='auto';
-let detector=null,objectURL=null,frames=[],index=0,analyzing=false,cancel=false,last=null,velocity=[0,0],misses=0,observed=0,predicted=0,roiHits=0,globalHits=0,identityResets=0;
-const show=(id,s)=>$(id).textContent=s;
-async function init(){try{const files=await FilesetResolver.forVisionTasks('./vendor/wasm');detector=await ObjectDetector.createFromOptions(files,{baseOptions:{modelAssetPath:'./vendor/efficientdet_lite0.tflite',delegate:'CPU'},runningMode:'IMAGE',scoreThreshold:0.1,maxResults:15,categoryAllowlist:['person']});show('model','✅ 自动人物检测模型已就绪');$('analyze').disabled=!Number.isFinite(video.duration)}catch(e){show('model','❌ 模型加载失败：'+e.message)}}
-$('file').addEventListener('change',()=>{const f=$('file').files?.[0];if(!f)return;if(objectURL)URL.revokeObjectURL(objectURL);objectURL=URL.createObjectURL(f);video.src=objectURL;video.load();frames=[];last=null;velocity=[0,0];misses=0;observed=predicted=roiHits=globalHits=identityResets=0;video.onloadedmetadata=()=>{show('load',`${f.name} · ${video.duration.toFixed(2)} 秒 · ${video.videoWidth}×${video.videoHeight}`);$('analyze').disabled=!detector};video.onerror=()=>show('load','视频解码失败：'+(video.error?.code||'未知'))});
-function seek(t){return new Promise((resolve,reject)=>{if(Math.abs(video.currentTime-t)<.015&&video.readyState>=2)return resolve();let finished=false;const done=()=>{if(finished)return;finished=true;clearTimeout(timer);video.removeEventListener('seeked',done);resolve()};video.addEventListener('seeked',done);const timer=setTimeout(()=>{video.removeEventListener('seeked',done);reject(Error('视频定位超时'))},4000);video.currentTime=t})}
-// Lightweight alpha-beta state estimation (position + velocity), with ROI redetection.
-// Predicted frames are explicitly distinct from model observations.
-const cropCanvas=document.createElement('canvas');cropCanvas.width=W;cropCanvas.height=H;
-function candidates(result,roi,threshold){return (result.detections||[]).filter(d=>d.categories?.some(c=>c.categoryName==='person'&&c.score>=threshold)).map(d=>{
- const r=d.boundingBox,scaleX=roi?roi.w/W:1,scaleY=roi?roi.h/H:1;
- const x=(roi?.x||0)+r.originX*scaleX,y=(roi?.y||0)+r.originY*scaleY,w=r.width*scaleX,h=r.height*scaleY;
- return {x,y,w,h,cx:x+w/2,cy:y+h/2,score:d.categories.find(c=>c.categoryName==='person').score};
- }).filter(c=>c.w>=3&&c.h>=5)}
-function detectROI(roi,threshold){const c=cropCanvas.getContext('2d');c.clearRect(0,0,W,H);c.drawImage(canvas,roi.x,roi.y,roi.w,roi.h,0,0,W,H);return candidates(detector.detect(cropCanvas),roi,threshold)}
-function choose(items,threshold){if(!items.length)return null;const px=last?last.cx+velocity[0]:null,py=last?last.cy+velocity[1]:null;
- let best=null,bestScore=-Infinity;for(const c of items){const distance=last?Math.hypot(c.cx-px,c.cy-py):0;
- const limit=last?Math.max(35,Math.min(105,Math.max(last.w,last.h)*2.2+misses*12)):Infinity;
- if(distance>limit)continue;
- const sizeRatio=last?Math.max(c.w*c.h,last.w*last.h)/Math.max(1,Math.min(c.w*c.h,last.w*last.h)):1;
- if(last&&sizeRatio>8)continue;
- const score=c.score*100+Math.min(25,Math.sqrt(c.w*c.h))-(last?distance*.85:0);
- if(score>bestScore){bestScore=score;best=c}}
- return best}
-function updateTrack(observation,source){if(observation){if(last){const predX=last.cx+velocity[0],predY=last.cy+velocity[1];const dx=observation.cx-predX,dy=observation.cy-predY;
- velocity=[Math.max(-35,Math.min(35,velocity[0]+.25*dx)),Math.max(-35,Math.min(35,velocity[1]+.25*dy))];
- observation.cx=predX+.85*dx;observation.cy=predY+.85*dy;observation.x=observation.cx-observation.w/2;observation.y=observation.cy-observation.h/2;}
- last=observation;misses=0;observed++;if(source==='ROI')roiHits++;else globalHits++;return {...observation,kind:'observed',source};}
- misses++;if(last&&misses<=3){predicted++;last={...last,cx:last.cx+velocity[0],cy:last.cy+velocity[1]};last.x=last.cx-last.w/2;last.y=last.cy-last.h/2;return {...last,kind:'predicted',source:'motion prediction'};}
- if(last){identityResets++;last=null;velocity=[0,0]}return null}
-function trackFrame(threshold,i){let roi=null,selected=null,source='GLOBAL';
- if(last){const margin=Math.min(115,Math.max(45,Math.max(last.w,last.h)*1.7+misses*18));
- const x=Math.max(0,last.cx-margin),y=Math.max(0,last.cy-margin);roi={x,y,w:Math.min(W-x,2*margin),h:Math.min(H-y,2*margin)};
- selected=choose(detectROI(roi,threshold),threshold);if(selected)source='ROI';}
- // Periodic global reacquisition, or whenever ROI has no valid detection.
- if(!selected){selected=choose(candidates(detector.detect(canvas),null,threshold),threshold);source='GLOBAL'}
- return updateTrack(selected,source)}
-function render(){if(!frames.length)return;const f=frames[index];ctx.clearRect(0,0,W,H);ctx.putImageData(f.image,0,0);if(f.box){ctx.lineWidth=3;ctx.strokeStyle=f.box.kind==='predicted'?'#ffb84d':'#32e5ff';ctx.strokeRect(f.box.x,f.box.y,f.box.w,f.box.h);ctx.fillStyle='#071a2a';ctx.fillRect(f.box.x,Math.max(0,f.box.y-24),115,23);ctx.fillStyle='#fff';ctx.font='bold 14px sans-serif';ctx.fillText(f.box.kind==='predicted'?'Skier 1 PRED':`Skier 1 ${(f.box.score*100).toFixed(0)}%`,f.box.x+5,Math.max(17,f.box.y-7))}show('frameInfo',`帧 ${index+1}/${frames.length} · ${f.t.toFixed(2)}s · ${f.box?(f.box.kind==='predicted'?'预测位置（非检测）':'模型检测成功'):'未检测到目标'}`)}
-function buttons(){const ok=frames.length>0;$('prev').disabled=!ok;$('next').disabled=!ok;$('download').disabled=!ok}
-$('analyze').onclick=async()=>{if(!detector||analyzing||!Number.isFinite(video.duration))return;analyzing=true;cancel=false;frames=[];last=null;velocity=[0,0];misses=0;observed=predicted=roiHits=globalHits=identityResets=0;buttons();const fps=Number($('fps').value),threshold=Math.max(.1,Math.min(.9,Number($('threshold').value)||.3)),count=Math.floor(Math.max(0,video.duration-.04)*fps)+1;let found=0,loss=0,longest=0;
- try{for(let i=0;i<count;i++){if(cancel)break;const t=Math.min(video.duration-.04,i/fps);await seek(t);ctx.drawImage(video,0,0,W,H);const image=ctx.getImageData(0,0,W,H),box=trackFrame(threshold,i);if(box?.kind==='observed'){found++;loss=0}else{loss++;longest=Math.max(longest,loss)}frames.push({t,image,box});$('progress').value=Math.round(100*(i+1)/count);show('status',`分析 ${i+1}/${count}，检测到目标 ${found} 帧`);await new Promise(r=>setTimeout(r,0))}}catch(e){show('status','分析中断：'+e.message)}finally{analyzing=false;index=0;buttons();render();show('metrics',`已分析 ${frames.length} 帧 · 真实检测 ${found} 帧 · 检测率 ${frames.length?(found/frames.length*100).toFixed(1):0}% · 预测补偿 ${predicted} 帧 · ROI 命中 ${roiHits} · 全图命中 ${globalHits} · 身份重置 ${identityResets} · 最长连续漏检 ${longest} 帧`)}};
-$('cancel').onclick=()=>{cancel=true};$('prev').onclick=()=>{index=Math.max(0,index-1);render()};$('next').onclick=()=>{index=Math.min(frames.length-1,index+1);render()};
-$('download').onclick=()=>{if(!frames.length)return;const rows=['time_seconds,track_id,model_observed,predicted,source,x,y,width,height,confidence'];for(const f of frames){const b=f.box;rows.push([f.t.toFixed(3),b?1:'',b?.kind==='observed'?1:0,b?.kind==='predicted'?1:0,b?.source||'',b?b.x.toFixed(1):'',b?b.y.toFixed(1):'',b?b.w.toFixed(1):'',b?b.h.toFixed(1):'',b?b.score.toFixed(4):''].join(','))}const url=URL.createObjectURL(new Blob([rows.join('\n')],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='SkiVision_V5_5_2_skier_tracking.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)};
-init();
+// Frame-locked diagnostic registration: each displayed A/B pair is matched before display.
+const $=id=>document.getElementById(id),W=480,H=270;
+const A=document.createElement('video'),B=document.createElement('video');
+[A,B].forEach(v=>{v.muted=true;v.playsInline=true;v.preload='auto'});
+const ca=$('canvasA'),cb=$('canvasB'),out=$('output'),top=$('topOutput');
+const ac=ca.getContext('2d',{willReadFrequently:true}),bc=cb.getContext('2d',{willReadFrequently:true}),oc=out.getContext('2d'),tc=top.getContext('2d');
+let worker=null,ready=false,pending=null,serial=0,playing=false,busy=false,urls=[null,null],lastFrame=null,success=0,failed=0,timeout=null,currentA=null,currentB=null;
+const status=s=>$('resultStatus').textContent=s,cvstatus=s=>$('cvState').textContent=s;
+function settings(){if(!Number.isFinite(A.duration)||!Number.isFinite(B.duration)){status('请先上传两段视频');return null}let x=Number($('startA').value),y=Number($('startB').value);if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=A.duration||y>=B.duration){status('起点超出视频范围');return null}return {x,y,min:Math.max(15,Math.min(150,Number($('minInliers').value)||30)),step:Math.max(.1,Math.min(1,(Number($('interval').value)||500)/1000))}}
+function update(){const ok=ready&&Number.isFinite(A.duration)&&Number.isFinite(B.duration);$('play').disabled=!ok;$('single').disabled=!ok}
+function terminate(){playing=false;serial++;if(worker)worker.terminate();worker=null;ready=false;pending=null;busy=false;if(timeout)clearTimeout(timeout);update()}
+function startWorker(){terminate();cvstatus('正在后台初始化 OpenCV.js...');const w=new Worker('./opencv-worker.js');worker=w;
+ w.onmessage=e=>{if(worker!==w)return;const m=e.data;if(m.type==='progress'){$('stage').textContent=m.stage+': '+(m.message||'')}
+ else if(m.type==='ready'){ready=true;clearTimeout(timeout);cvstatus('✅ OpenCV Worker 已初始化');update()}
+ else if(m.type==='error'){cvstatus('❌ Worker 错误');$('stage').textContent=m.message||'';if(pending){pending.reject(Error(m.message||'Worker error'));pending=null}}
+ else if(m.type==='result'){if(pending&&m.id===pending.id){let p=pending;pending=null;p.resolve(m)}}};
+ w.onerror=e=>{cvstatus('❌ Worker 脚本错误');$('stage').textContent=e.message||''};
+ timeout=setTimeout(()=>{if(!ready&&worker===w){cvstatus('❌ 初始化超时');terminate()}},60000)}
+$('restart').onclick=startWorker;
+function upload(id,v,i){$(id).addEventListener('change',()=>{const f=$(id).files?.[0];if(!f)return;if(urls[i])URL.revokeObjectURL(urls[i]);urls[i]=URL.createObjectURL(f);v.src=urls[i];v.load();playing=false;serial++;v.onloadedmetadata=()=>{update();status('视频就绪，请点击连续自动配准')};v.onerror=()=>status('视频无法解码')})}
+upload('fileA',A,0);upload('fileB',B,1);
+function seek(v,t){return new Promise((resolve,reject)=>{if(Math.abs(v.currentTime-t)<.025)return resolve();let finished=false;const done=()=>{if(finished)return;finished=true;v.removeEventListener('seeked',done);clearTimeout(timer);resolve()};v.addEventListener('seeked',done);const timer=setTimeout(()=>{v.removeEventListener('seeked',done);reject(Error('视频定位超时'))},3000);v.currentTime=t})}
+function project(h,x,y){const d=h[6]*x+h[7]*y+h[8];return Math.abs(d)>1e-8?[(h[0]*x+h[1]*y+h[2])/d,(h[3]*x+h[4]*y+h[5])/d]:null}
+function triangle(c,src,dst,img){const [a,b,d]=src,[u,v,w]=dst,den=a[0]*(b[1]-d[1])+b[0]*(d[1]-a[1])+d[0]*(a[1]-b[1]);if(Math.abs(den)<.001)return;
+ const ax=(u[0]*(b[1]-d[1])+v[0]*(d[1]-a[1])+w[0]*(a[1]-b[1]))/den,ay=(u[1]*(b[1]-d[1])+v[1]*(d[1]-a[1])+w[1]*(a[1]-b[1]))/den;
+ const bx=(u[0]*(d[0]-b[0])+v[0]*(a[0]-d[0])+w[0]*(b[0]-a[0]))/den,by=(u[1]*(d[0]-b[0])+v[1]*(a[0]-d[0])+w[1]*(b[0]-a[0]))/den;
+ const tx=u[0]-ax*a[0]-bx*a[1],ty=u[1]-ay*a[0]-by*a[1];c.save();c.beginPath();c.moveTo(...u);c.lineTo(...v);c.lineTo(...w);c.closePath();c.clip();c.setTransform(ax,ay,bx,by,tx,ty);c.drawImage(img,0,0,W,H);c.restore()}
+function showFrame(aImg,bImg,Hmat){oc.setTransform(1,0,0,1,0,0);oc.clearRect(0,0,W,H);oc.putImageData(aImg,0,0);if(Hmat){const image=document.createElement('canvas');image.width=W;image.height=H;image.getContext('2d').putImageData(bImg,0,0);oc.globalAlpha=.5;const n=8;for(let y=0;y<n;y++)for(let x=0;x<n;x++){const p=[[x*W/n,y*H/n],[(x+1)*W/n,y*H/n],[(x+1)*W/n,(y+1)*H/n],[x*W/n,(y+1)*H/n]],q=p.map(v=>project(Hmat,...v));if(q.some(v=>!v))continue;triangle(oc,[p[0],p[1],p[2]],[q[0],q[1],q[2]],image);triangle(oc,[p[0],p[2],p[3]],[q[0],q[2],q[3]],image)}oc.globalAlpha=1}
+ lastFrame=oc.getImageData(0,0,W,H);tc.putImageData(lastFrame,0,0)}
+function sendMatch(aImg,bImg,min){return new Promise((resolve,reject)=>{if(!worker||!ready)return reject(Error('Worker 未就绪'));const id=++serial;pending={id,resolve,reject};const aa=new Uint8Array(aImg.data),bb=new Uint8Array(bImg.data);worker.postMessage({type:'match',id,a:aa.buffer,b:bb.buffer,width:W,height:H,minInliers:min},[aa.buffer,bb.buffer]);setTimeout(()=>{if(pending?.id===id){pending=null;reject(Error('匹配超时'))}},12000)})}
+async function processPair(t,s){if(busy)return false;busy=true;try{const btime=s.y+(t-s.x);if(t<0||t>=A.duration||btime<0||btime>=B.duration)return false;
+ await Promise.all([seek(A,t),seek(B,btime)]);ac.drawImage(A,0,0,W,H);bc.drawImage(B,0,0,W,H);const a=ac.getImageData(0,0,W,H),b=bc.getImageData(0,0,W,H);
+ const m=await sendMatch(a,b,s.min);if(m.ok){success++;showFrame(a,b,m.H);$('quality').textContent='配准成功';$('inliers').textContent=m.inliers;$('candidates').textContent=m.candidates;status(`A ${t.toFixed(2)}s / B ${btime.toFixed(2)}s：${m.inliers} 内点，中位误差 ${m.medianError.toFixed(2)}px`)}else{failed++;showFrame(a,b,null);$('quality').textContent='失败（仅A）';status('配准失败：'+m.reason)}
+ $('success').textContent=success;$('failed').textContent=failed;return true;
+ }catch(e){status('处理失败：'+e.message);return false}finally{busy=false}}
+async function reset(){playing=false;const s=settings();if(!s)return;success=failed=0;$('success').textContent='0';$('failed').textContent='0';await processPair(s.x,s)}
+$('reset').onclick=reset;$('single').onclick=async()=>{const s=settings();if(s)await processPair(A.currentTime,s)};
+$('pause').onclick=()=>{playing=false;status('已暂停，最后合成帧保持显示，不会因超时消失')};
+$('freeze').onclick=()=>{playing=false;status('画面已冻结')};
+async function step(d){playing=false;const s=settings();if(s)await processPair(Math.max(s.x,Math.min(A.duration-.05,A.currentTime+d)),s)}
+$('backStep').onclick=()=>step(-.5);$('forwardStep').onclick=()=>step(.5);
+$('play').onclick=async()=>{const s=settings();if(!s||playing)return;playing=true;status('帧锁定模式：每帧完成配准后才前进，速度取决于 CPU');let t=Math.max(s.x,A.currentTime);while(playing){const ok=await processPair(t,s);if(!ok){playing=false;break}t+=s.step;if(t>=A.duration||s.y+t-s.x>=B.duration){playing=false;status('播放结束，已保留最后一帧合成结果');break}await new Promise(r=>setTimeout(r,0))}};
+startWorker();
