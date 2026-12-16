@@ -33,12 +33,13 @@ exportPanel.innerHTML=`<h2>V6.5.1 · Generate Video</h2>
 <button type="button" id="downloadVideo" disabled>Download WebM</button>
 <progress id="exportProgress" value="0" max="100" style="display:block;width:100%;margin:10px 0"></progress>
 <p id="exportStatus" role="status">Waiting for analyzed frames.</p>
-<canvas id="exportCanvas" width="1280" height="720" style="width:100%;max-width:800px;aspect-ratio:16/9"></canvas>`;
+<canvas id="exportCanvas" width="1280" height="720" style="width:100%;max-width:800px;aspect-ratio:16/9"></canvas>
+<video id="generatedPreview" controls playsinline style="display:none;width:100%;max-width:800px;margin-top:12px" aria-label="Generated comparison video"></video>`;
 (document.querySelector('main')||document.body).appendChild(exportPanel);
 const exportCanvas=document.getElementById('exportCanvas');
 const exportCtx=exportCanvas.getContext('2d');
 const exportStatus=t=>document.getElementById('exportStatus').textContent=t;
-let generatedVideo=null,exporter=null;
+let generatedVideo=null,exporter=null,generatedURL=null;
 function renderAnalyzedFrame(t,canvas){
   const sourceFps=Math.max(2,Math.min(10,Number(document.getElementById('fps').value)||5));
   const i=Math.min(frames.length-1,Math.floor(t*sourceFps));
@@ -53,12 +54,13 @@ document.getElementById('generateVideo').addEventListener('click',async()=>{
   if(!frames.length){exportStatus('Analyze A+B first.');return}
   const fps=Number(document.getElementById('exportFps').value);
   const sourceFps=Math.max(2,Math.min(10,Number(document.getElementById('fps').value)||5));
-  generatedVideo=null;document.getElementById('downloadVideo').disabled=true;
+  generatedVideo=null;document.getElementById('downloadVideo').disabled=true;const preview=document.getElementById('generatedPreview');preview.pause();preview.style.display='none';if(generatedURL){URL.revokeObjectURL(generatedURL);generatedURL=null;}
   exporter=new SkiVisionVideoExporter({canvas:exportCanvas,renderFrame:renderAnalyzedFrame,
     onProgress:p=>{document.getElementById('exportProgress').value=p.percent;exportStatus(`Encoding ${p.frame}/${p.total}`)}});
   try{generatedVideo=await exporter.generate({duration:frames.length/sourceFps,fps,fileName:'SkiVision_V6_5_1.webm'});
     document.getElementById('downloadVideo').disabled=false;
-    exportStatus('Video generated. Download WebM.');
+    generatedURL=URL.createObjectURL(generatedVideo.blob);preview.src=generatedURL;preview.style.display='block';preview.load();
+    exportStatus('Video generated. Play it below or Download WebM.');
   }catch(e){exportStatus('Export failed: '+e.message)}
 });
 document.getElementById('cancelVideo').addEventListener('click',()=>exporter?.cancel());
