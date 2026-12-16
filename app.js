@@ -26,7 +26,13 @@ async function init(){try{set('modelStatus','加载 MediaPipe WASM...');const vi
  set('modelStatus','初始化 Lite0...');lite0=await ObjectDetector.createFromOptions(vision,{baseOptions:{modelAssetPath:'./vendor/efficientdet_lite0.tflite',delegate:'CPU'},runningMode:'IMAGE',scoreThreshold:.05,maxResults:20,categoryAllowlist:['person']});
  set('modelStatus','初始化 Lite2...');lite2=await ObjectDetector.createFromOptions(vision,{baseOptions:{modelAssetPath:'./vendor/efficientdet_lite2.tflite',delegate:'CPU'},runningMode:'IMAGE',scoreThreshold:.05,maxResults:20,categoryAllowlist:['person']});
  set('modelStatus','✅ Lite0 / Lite2 已就绪');controls();}catch(e){set('modelStatus','模型初始化失败：'+e.message)}}
-$('file').addEventListener('change',()=>{const f=$('file').files?.[0];if(!f)return;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);video.src=url;video.load();frames=[];globalResult=null;gateLinks=null;gateStats=null;controls();video.onloadedmetadata=()=>{set('videoInfo',`${f.name} · ${video.duration.toFixed(2)} 秒 · ${video.videoWidth}×${video.videoHeight}`);controls()};video.onerror=()=>set('videoInfo','视频解码失败：'+(video.error?.code||'未知'))});
+$('file').addEventListener('change',()=>{const f=$('file').files?.[0];if(!f)return;
+ if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);frames=[];globalResult=null;gateLinks=null;gateStats=null;
+ set('videoInfo',`已选择 ${f.name}（${(f.size/1048576).toFixed(1)} MB），正在读取视频信息...`);
+ video.onloadedmetadata=()=>{set('videoInfo',`${f.name} · ${video.duration.toFixed(2)} 秒 · ${video.videoWidth}×${video.videoHeight} · 已读取元数据`);controls()};
+ video.onloadeddata=()=>{set('videoInfo',`${f.name} · ${video.duration.toFixed(2)} 秒 · ${video.videoWidth}×${video.videoHeight} · ✅ 视频可解码`);controls()};
+ video.onerror=()=>set('videoInfo',`视频解码失败：代码 ${video.error?.code||'未知'} · ${video.error?.message||''}`);
+ video.src=url;video.load();controls();});
 function seek(t){return new Promise((resolve,reject)=>{if(Math.abs(video.currentTime-t)<.012&&video.readyState>=2)return resolve();let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(timer);video.removeEventListener('seeked',finish);resolve()};video.addEventListener('seeked',finish);const timer=setTimeout(()=>{video.removeEventListener('seeked',finish);reject(Error('视频定位超时'))},5000);video.currentTime=t})}
 function boxes(detector,threshold){return(detector.detect(scratch).detections||[]).flatMap(d=>{const c=d.categories?.find(x=>x.categoryName==='person'&&x.score>=threshold);if(!c)return[];const r=d.boundingBox;return[{x:r.originX,y:r.originY,w:r.width,h:r.height,score:c.score}]}).sort((a,b)=>b.score-a.score)}
 function paintTrack(c,f,t,track=null,frameIndex=0){c.putImageData(f.image,0,0);if(track&&$('showTrajectory')?.checked){if($('gateAnchored')?.checked){if(gateLinks)drawGateAnchored(c,track,gateLinks,frameIndex,{windowSize:30})}else drawTrajectory(c,track,frameIndex,{windowSize:30})}if(!t?.box)return;const b=t.box;
@@ -64,7 +70,37 @@ $('analyze').addEventListener('click',async()=>{if(busy||!lite0||!lite2||!Number
  globalResult={...base,track:assisted.track,cameraMotion:assisted.cameraMotion,baselineTrack:gate.track,cleanAnchor:cleaned.cleanAnchor,bidirectional:refined.bidirectional,tailRecovery:refined.tailRecovery,gateFrames:gate.gateFrames,gateEvents:gate.gateEvents,summary:{...base.summary,...gate.summary,...refined.summary,cameraAssisted:0}};const s=globalResult.summary;const pathScore=scoreTrajectory(globalResult.track.map((t,i)=>({...t,frame:i})),frames.length,{width:W,height:H});set('metrics',`全视频 ${frames.length} 帧 · 真实候选关联 ${s.observed} 帧 · 候选恢复 ${s.recovered||0} 帧 · 图像匹配 ${s.imageMatched||0} 帧 · 双向插值 ${s.interpolated} 帧 · 无可靠目标 ${s.missing} 帧 · 总候选 ${s.candidateCount}。插值不代表人物分割成功。经过锚点帧 ${s.passingAnchorFrame==null?'-':s.passingAnchorFrame+1}，中央得分 ${s.passingCenterScore==null?'-':s.passingCenterScore.toFixed(2)}。全程中央×真实覆盖×连续性评分 ${pathScore.score.toFixed(3)}，覆盖率 ${(pathScore.coverage*100).toFixed(1)}%。`);$('slider').max=frames.length-1;$('slider').value=0;show(0);set('status','全视频轨迹分析完成。请检查最后旗门之后的帧。')}
  }catch(e){set('status','分析失败：'+e.message)}finally{busy=false;controls();if(cancel)set('status','已取消分析')}});
 $('cancel').addEventListener('click',()=>{cancel=true});$('slider').addEventListener('input',()=>show(Number($('slider').value)));$('showTrajectory')?.addEventListener('change',()=>{if(globalResult)show(Number($('slider').value))});$('gateAnchored')?.addEventListener('change',()=>{if(globalResult)show(Number($('slider').value))});
-$('analyzeGates')?.addEventListener('click',async()=>{if(!globalResult||!frames.length||busy)return; if(!opencv){set('gateStatus','OpenCV 尚未就绪，请等待模型加载');return}busy=true;cancel=false;$('analyzeGates').disabled=true;set('gateStatus','正在计算相邻帧背景配准...');try{const result=await buildGateLinks(opencv,frames,globalResult.track,{cancelled:()=>cancel,onProgress:(i,n,valid)=>set('gateStatus',`背景配准 ${i}/${n} · 可靠连接 ${valid}`)});gateLinks=result.links;gateStats=result;set('gateStatus',`背景配准完成：${result.valid}/${result.total} 对可靠。失败位置会断开轨迹。`);show(Number($('slider').value))}catch(e){set('gateStatus','背景配准失败：'+e.message)}finally{busy=false;$('analyzeGates').disabled=false}});
-$('download').addEventListener('click',()=>{if(!globalResult)return;const lines=['time_seconds,frame,status,track_x,track_y,track_w,track_h,source,model,candidate_id,candidate_x,candidate_y,candidate_w,candidate_h,score'];frames.forEach((f,i)=>{const t=globalResult.track[i],b=t.box;const base=[f.time.toFixed(3),i+1,t.status,b?b.x.toFixed(2):'',b?b.y.toFixed(2):'',b?b.w.toFixed(2):'',b?b.h.toFixed(2):'',t.source];if(!f.candidates.length)lines.push([...base,'','','','','','',''].join(','));else f.candidates.forEach(c=>lines.push([...base,c.models.join('+'),c.id,c.x.toFixed(2),c.y.toFixed(2),c.w.toFixed(2),c.h.toFixed(2),c.score.toFixed(4)].join(',')))});const link=document.createElement('a'),u=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}));link.href=u;link.download='SkiVision_V6_7_5_Integrated_Trajectory.csv';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),30000)});
-async function initOpenCV(){try{const script=document.createElement('script');script.src='./vendor/opencv.js';await new Promise((resolve,reject)=>{script.onload=resolve;script.onerror=()=>reject(Error('OpenCV.js 加载失败'));document.head.appendChild(script)});let lib=window.cv;if(lib&&typeof lib.then==='function')lib=await lib;if(typeof lib?.Mat!=='function')throw Error('OpenCV runtime 未就绪');opencv=lib;set('gateStatus','✅ OpenCV 背景配准模块就绪');}catch(e){set('gateStatus','OpenCV 初始化失败：'+e.message)}}
-init();initOpenCV();
+$('analyzeGates')?.addEventListener('click',async()=>{if(!globalResult||!frames.length||busy)return; if(!opencv){set('gateStatus','正在按需加载 OpenCV，请稍候...');await initOpenCV();if(!opencv)return}busy=true;cancel=false;$('analyzeGates').disabled=true;set('gateStatus','正在计算相邻帧背景配准...');try{const result=await buildGateLinks(opencv,frames,globalResult.track,{cancelled:()=>cancel,onProgress:(i,n,valid)=>set('gateStatus',`背景配准 ${i}/${n} · 可靠连接 ${valid}`)});gateLinks=result.links;gateStats=result;set('gateStatus',`背景配准完成：${result.valid}/${result.total} 对可靠。失败位置会断开轨迹。`);show(Number($('slider').value))}catch(e){set('gateStatus','背景配准失败：'+e.message)}finally{busy=false;$('analyzeGates').disabled=false}});
+$('download').addEventListener('click',()=>{if(!globalResult)return;const lines=['time_seconds,frame,status,track_x,track_y,track_w,track_h,source,model,candidate_id,candidate_x,candidate_y,candidate_w,candidate_h,score'];frames.forEach((f,i)=>{const t=globalResult.track[i],b=t.box;const base=[f.time.toFixed(3),i+1,t.status,b?b.x.toFixed(2):'',b?b.y.toFixed(2):'',b?b.w.toFixed(2):'',b?b.h.toFixed(2):'',t.source];if(!f.candidates.length)lines.push([...base,'','','','','','',''].join(','));else f.candidates.forEach(c=>lines.push([...base,c.models.join('+'),c.id,c.x.toFixed(2),c.y.toFixed(2),c.w.toFixed(2),c.h.toFixed(2),c.score.toFixed(4)].join(',')))});const link=document.createElement('a'),u=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}));link.href=u;link.download='SkiVision_V6_7_6a_Tracking.csv';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),30000)});
+let opencvLoading=null;
+function initOpenCV(){
+ if(opencv)return Promise.resolve(true);
+ if(opencvLoading)return opencvLoading;
+ opencvLoading=new Promise((resolve)=>{
+  let finished=false;let timer;
+  const finish=(ok,message)=>{if(finished)return;finished=true;clearTimeout(timer);opencvLoading=null;
+    set('gateStatus',message);resolve(ok)};
+  timer=setTimeout(()=>finish(false,'OpenCV 初始化超时（45秒）。请查看 Firefox Console。'),45000);
+  // Emscripten Module.then is a non-standard thenable. Never await/resolve the Module object.
+  const prior=window.Module||{};const old=prior.onRuntimeInitialized;
+  prior.onRuntimeInitialized=function(){try{if(typeof old==='function')old.call(this)}catch(e){}
+    const lib=window.cv||window.Module||this;
+    if(typeof lib?.Mat==='function'){opencv=lib;finish(true,'✅ OpenCV 背景配准模块就绪')}
+  };
+  window.Module=prior;
+  const onScriptLoaded=()=>{
+    const lib=window.cv||window.Module;
+    if(typeof lib?.Mat==='function'){opencv=lib;finish(true,'✅ OpenCV 背景配准模块就绪');return}
+    if(lib&&typeof lib.then==='function'){
+      try{lib.then(()=>{if(typeof lib.Mat==='function'){opencv=lib;finish(true,'✅ OpenCV 背景配准模块就绪')}})}
+      catch(e){finish(false,'OpenCV then 回调错误：'+e.message)}
+    }
+  };
+  const existing=document.querySelector('script[data-skivision-opencv]');
+  if(existing){onScriptLoaded();return}
+  const script=document.createElement('script');script.dataset.skivisionOpencv='true';script.src='./vendor/opencv.js';
+  script.onload=onScriptLoaded;script.onerror=()=>finish(false,'OpenCV.js 文件加载失败');document.head.appendChild(script);
+ });
+ return opencvLoading;
+}
+init();
