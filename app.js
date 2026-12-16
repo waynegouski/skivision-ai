@@ -54,7 +54,10 @@ $('analyze').onclick=async()=>{const p=params();if(!p||analyzing){set('status','
   spray: new Uint8Array(W * H),
   extraPixels: 0,
   reason: "SNOW_SPRAY_DISABLED"
-};previous=b;const stabilized=stabilizeSkierMask(enhanced.mask,tracked.state);const m=await match(a,b);const layer=m.ok?mappedLayer(b,stabilized.mask,m.H):null;const frame=document.createElement('canvas');frame.width=OW;frame.height=OH;const g=frame.getContext('2d');g.drawImage(A,0,0,OW,OH);if(layer)g.drawImage(layer,0,0,OW,OH);frames.push(frame);if(m.ok)ok++;$('progress').value=Math.round((i+1)/total*100);set('status',`已分析 ${i+1}/${total} 帧；配准成功 ${ok} 帧`);await new Promise(r=>setTimeout(r,0))}}catch(e){set('status','分析中断：'+e.message)}finally{analyzing=false;controls();if(frames.length)draw(0);set('exportStatus',frames.length?`已生成 ${frames.length} 帧合成画面，可预览或生成视频。`:'尚无可用合成画面')}};
+};previous=b;const stabilized = {
+  mask: enhanced.mask,
+  state: tracked.state
+};const m=await match(a,b);const layer=m.ok?mappedLayer(b,stabilized.mask,m.H):null;const frame=document.createElement('canvas');frame.width=OW;frame.height=OH;const g=frame.getContext('2d');g.drawImage(A,0,0,OW,OH);if(layer)g.drawImage(layer,0,0,OW,OH);frames.push(frame);if(m.ok)ok++;$('progress').value=Math.round((i+1)/total*100);set('status',`已分析 ${i+1}/${total} 帧；配准成功 ${ok} 帧`);await new Promise(r=>setTimeout(r,0))}}catch(e){set('status','分析中断：'+e.message)}finally{analyzing=false;controls();if(frames.length)draw(0);set('exportStatus',frames.length?`已生成 ${frames.length} 帧合成画面，可预览或生成视频。`:'尚无可用合成画面')}};
 $('cancel').onclick=()=>{cancel=true};
 function tick(now){if(!playing)return;const t=(now-clock)/1000+pausedAt;draw(Math.floor(t*config.fps));if(t>=(frames.length-1)/config.fps){stopPlayback();pausedAt=0;return}raf=requestAnimationFrame(tick)}
 $('preview').onclick=()=>{if(!frames.length||playing)return;playing=true;clock=performance.now();raf=requestAnimationFrame(tick)};
