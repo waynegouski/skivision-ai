@@ -17,4 +17,4 @@ for(const [name,url] of [['efficientdet_lite0.tflite','https://storage.googleapi
 }
 if(fs.existsSync('vendor/opencv.js'))fs.copyFileSync('vendor/opencv.js','dist/vendor/opencv.js');else await download('https://docs.opencv.org/4.12.0/opencv.js','dist/vendor/opencv.js');
 if(fs.statSync('dist/vendor/opencv.js').size<100000)throw Error('Invalid OpenCV.js');
-console.log('SkiVision V6.7.6 gate-anchored tracking build');
+console.log('SkiVision V6.7.6a gate-anchored tracking build');
