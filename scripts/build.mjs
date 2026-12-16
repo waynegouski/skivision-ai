@@ -1,5 +1,17 @@
-import fs from 'node:fs';import path from 'node:path';import {Readable} from 'node:stream';import {pipeline} from 'node:stream/promises';
-fs.mkdirSync('dist/vendor/wasm',{recursive:true});for(const n of ['index.html','style.css','app.js','motion-worker.js'])fs.copyFileSync(n,path.join('dist',n));const pkg='node_modules/@mediapipe/tasks-vision';fs.copyFileSync(path.join(pkg,'vision_bundle.mjs'),'dist/vendor/vision_bundle.mjs');for(const f of fs.readdirSync(path.join(pkg,'wasm')))if(f.endsWith('.js')||f.endsWith('.wasm'))fs.copyFileSync(path.join(pkg,'wasm',f),path.join('dist/vendor/wasm',f));
-async function copyOrFetch(local,url,dest){if(fs.existsSync(local)){fs.copyFileSync(local,dest);return}const r=await fetch(url);if(!r.ok||!r.body)throw Error('Download HTTP '+r.status+' '+url);await pipeline(Readable.fromWeb(r.body),fs.createWriteStream(dest));if(fs.statSync(dest).size<100000)throw Error('Invalid model: '+dest)}
-await copyOrFetch('vendor/opencv.js','https://docs.opencv.org/4.12.0/opencv.js','dist/vendor/opencv.js');
-for(const n of ['efficientdet_lite0','efficientdet_lite2'])await copyOrFetch('vendor/'+n+'.tflite','https://storage.googleapis.com/mediapipe-models/object_detector/'+n+'/float32/1/'+n+'.tflite','dist/vendor/'+n+'.tflite');console.log('V6.7.11 build ready');
+import fs from 'node:fs';
+import path from 'node:path';
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+const output='dist';fs.mkdirSync(path.join(output,'vendor','wasm'),{recursive:true});
+const files=['index.html','style.css','app.js','global-tracker.js','recovery.js','flow-tracker.js','skier-flow.js','gate-aware.js','gate-sequence.js','image-refine.js','clean-anchor.js','anchor-propagation.js','bidirectional-tracker.js','tail-recovery.js','multiview-tracker.js'];
+for(const f of files)fs.copyFileSync(f,path.join(output,f));
+const base='node_modules/@mediapipe/tasks-vision';
+if(!fs.existsSync(base))throw Error('MediaPipe npm package missing; run npm install');
+fs.copyFileSync(path.join(base,'vision_bundle.mjs'),path.join(output,'vendor','vision_bundle.mjs'));
+for(const f of fs.readdirSync(path.join(base,'wasm')))if(/\.(wasm|js)$/.test(f))fs.copyFileSync(path.join(base,'wasm',f),path.join(output,'vendor','wasm',f));
+async function model(name,url){const dest=path.join(output,'vendor',name),local=path.join('vendor',name);if(fs.existsSync(local)){fs.copyFileSync(local,dest);return}
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),90000);try{const res=await fetch(url,{signal:ctl.signal});if(!res.ok||!res.body)throw Error(`${name}: HTTP ${res.status}`);await pipeline(Readable.fromWeb(res.body),fs.createWriteStream(dest))}finally{clearTimeout(timer)}
+ if(fs.statSync(dest).size<100000)throw Error(`${name} is too small`)}
+await model('efficientdet_lite0.tflite','https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float32/1/efficientdet_lite0.tflite');
+await model('efficientdet_lite2.tflite','https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float32/1/efficientdet_lite2.tflite');
+console.log('V6.6.17 build complete');
