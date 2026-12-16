@@ -1,23 +1,26 @@
-# SkiVision AI V6.7.7 Identity Lock - diagnostic beta
+# SkiVision AI V6.7.8 - Appearance-Based Reacquisition Beta
 
-Complete source based on V6.7.6b. Retains Lite0/Lite2, camera-motion and gate-analysis modules, OpenCV initialization and video-loading fixes.
+Complete Cloudflare Pages source, built on V6.7.7. This is a full-video skier detection/tracking diagnostic, not the final two-video composite.
 
 ## New
-- Conservative post-filter for global tracking results: reject sudden jumps, especially large vertical changes and box-scale changes.
-- Reacquisition is tentative: two nearby candidate observations plus score >= 0.30 are required before marking a recovered box OBSERVED.
-- Uncertain interpolated boxes adjacent to rejected detections are suppressed.
-- Rejected frames use `MISSING` rather than misleading `OBSERVED`.
-- Existing CSV export now reflects the filtered track.
+- `appearance-recovery.js`: compares 24-bin RGB histograms, local texture and aspect ratio for candidate boxes against trusted neighboring track boxes.
+- Bidirectional anchor check: candidates must be consistent with earlier and later accepted observations where available.
+- Spatial gate and detection confidence threshold prevent arbitrary switches to a distant flag.
+- Iterative recovery of missing frames; uncertain detections stay `MISSING` rather than being invented.
+- The UI reports the number of appearance-recovered frames and remaining missing frames.
+- Existing Lite0/Lite2, camera-motion modules, gate analysis and V6.7.6b OpenCV initialization remain in place.
 
-## Regression on the supplied 267-frame CSV
-- Frame 65 (12.8s): the abrupt vertical jump is rejected and marked MISSING.
-- Frame 86 (17.0s): the flag-area jump is rejected and marked MISSING.
-- Frame 128 (25.4s): the abrupt vertical jump is rejected and marked MISSING.
-- These are candidate-coordinate regression checks, not proof that every accepted box is the actual skier.
-- **This does not guarantee recovery after frame 128.** Better visual identity and camera-motion-compensated object motion are needed to distinguish a skier from a flag in difficult frames.
+## Important limitations
+- This is a **lightweight color/texture re-identification heuristic**, not a learned ReID network or full camera-motion-compensated optical flow.
+- Similar-colored flags, strong camera motion and small distant skier boxes can still fool the system.
+- The current 267-frame CSV has candidate coordinates but no frame pixels, so it cannot validate appearance matching. Actual video re-analysis is required.
+- Recovered boxes must be checked visually, particularly near frames 65, 86 and 128. Do not interpret a higher observed count alone as improved identity accuracy.
+- No actual Firefox/Cloudflare end-to-end validation has been performed.
+
+## Checks
+- JavaScript syntax check for app.js, appearance-recovery.js and build.mjs.
+- Synthetic image regression: reacquires a matching moving red region and rejects a blue flag-only candidate.
+- ZIP integrity check.
 
 ## Deployment
-Upload all files, keeping scripts/build.mjs. Build command `npm run build`, output directory `dist`. Use a Cloudflare Preview branch before replacing main.
-
-## Validation
-JavaScript syntax and ZIP integrity checked. CSV replay tested. Cloudflare build and Firefox end-to-end tracking have NOT been validated.
+Upload all extracted files, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Prefer a Preview branch before replacing main.
