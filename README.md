@@ -1,22 +1,22 @@
-# SkiVision AI V6.7.11 - Dual Detector + Camera Motion Diagnostic
+# SkiVision AI V6.6.17 Multi-View Identity Diagnostic
 
-Complete standalone Cloudflare Pages diagnostic source (not an incremental patch to the existing V6.7.10 application).
+Based directly on the user-provided V6.6.16 source files. **The original V6.6.16 tracking modules are copied unchanged.**
 
-## Included
-- Run Lite0 and Lite2 on the same video frames, show cyan and orange boxes simultaneously.
-- OpenCV.js ORB/RANSAC Worker estimates background motion between consecutive sampled frames.
-- For each Lite2 candidate, compare its center with projected previous-frame Lite2 candidate centers. Residual over **18 analysis pixels** is labeled `INDEPENDENT` (green outline); smaller residual is `BACKGROUND_LIKE` (white outline).
-- Export candidate scores, positions, motion residual and diagnostic label to CSV.
+## New
+- Experimental multi-view identity hypothesis in `multiview-tracker.js`: choose a clear, relatively large person candidate anywhere in the video as an anchor, then associate detections forward and backward using color appearance, scale and motion.
+- Display its candidate track as **yellow dashed MULTIVIEW TEST** boxes, alongside the original V6.6.16 baseline. Yellow boxes are not automatically considered correct.
+- Firefox video seek: one retry after 350 ms, 6.5-second timeout per attempt and error timestamps.
+- Original V6.6.16 final-frame diagnostic remains.
 
-## Critical interpretation
-- This is **not a validated flag detector or skier tracker**. A nearest-neighbor candidate mismatch, parallax, camera cut, fast movement, or ORB failure can produce misleading residuals.
-- A green outline is a motion hypothesis, not proof of skier identity. White does not prove a flag.
-- A true flag exclusion algorithm would require stable background landmarks, consistent multi-frame object association and scene-specific validation.
-- No double-skier compositing or video export in this diagnostic.
-- Code syntax and archive integrity checked, but Cloudflare build and Firefox end-to-end execution are unverified.
+## Important limitations
+- This is an **experimental identity diagnostic**, not a validated solution for the three-view `385_4300.MP4` clip. An automatic large-person anchor may be a bystander or another skier.
+- Camera pan compensation and robust re-identification are not yet implemented. The clothing-color signature can be distorted by light, snow and distance.
+- The V6.6.16 pipeline has hardcoded recovery anchors near frame 42. Those remain intact to avoid regressing the previously validated 54-frame clip; they are not automatically correct for a new clip.
+- At 2 FPS the detector can miss rapid turns. Higher FPS might trigger Firefox decode/seek errors.
+- No segmentation or two-skier composite in this diagnostic build.
 
-## Deploy
-Upload the full contents to a preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Do not replace your production `main` branch until tested.
+## Deployment
+Upload all files preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Prefer a preview branch; do not replace the validated `main` without a rollback point.
 
 ## Test
-Upload the current B video, choose 5 FPS and threshold 0.15, run analysis. Compare cyan Lite0, orange Lite2 and green/white motion annotations around the known flag-confusion intervals. Export the CSV and verify whether the correct skier appears in either model's raw detections.
+Analyze `385_4300.MP4` at 2 FPS and threshold 0.15. Compare the original V6.6.16 boxes against the yellow MULTIVIEW TEST candidate in downhill, level and uphill views. Record the first wrong frame, whether the yellow box selected another skier/gate, and the chosen anchor frame. Do not call the new algorithm validated until those frames have been visually checked.
