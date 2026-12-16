@@ -1,23 +1,26 @@
-# SkiVision AI V6.6.17 Multi-View Course Diagnostic
+# SkiVision AI V6.7.1 Camera Motion Diagnostic
 
-Standalone **multi-view course-registration diagnostic**, not a replacement for the current V6.6.17 identity-tracking website.
+Complete Cloudflare Pages deployable source for **Phase 1 of V6.7**.
 
-## Scope
-- Upload two DIFFERENT multi-camera test videos A and B. Do not reuse the completed 54-frame skier-tracking test.
-- Sample at 0.5-3-second intervals, use OpenCV.js ORB/RANSAC for consecutive-frame cut suspicion and A/B same-time background matching.
-- Reset segment labels after suspected cuts. Never reuse a homography across cuts.
-- Report inliers, candidate count, reprojection median, suspected cut counts, and export CSV.
+## Purpose
+Analyze one continuous video shot by a photographer standing mid-slope and rotating the camera to follow a skier approaching, passing and moving away. Estimate adjacent-frame background homography to distinguish camera image motion from skier motion in a future tracker.
 
-## Critical limitations
-- Camera-cut detection is heuristic: a fast pan, motion blur, or textureless snow can also cause feature matching to fail.
-- Does NOT classify overhead vs uphill/downhill view semantically, nor automatically search different temporal offsets, nor detect gate crossing.
-- Same-time matching is only a diagnostic, not full automatic Multi-View synchronization.
-- Does NOT include skier detection, two-skier compositing, skis/poles/snow-spray extraction or final export.
-- OpenCV official build may lack ORB bindings; the UI reports missing APIs.
-- Syntax and ZIP integrity checks passed; actual browser/Cloudflare end-to-end validation has NOT been performed.
+## Features
+- Single local video upload, adjustable sampling interval (default 0.4 seconds).
+- ORB + BFMatcher ratio test + RANSAC homography on adjacent frames.
+- Median reprojection error, number of inliers, approximate background shift in analysis pixels and apparent scale change.
+- Previous/current sample preview, progress and CSV export.
+- OpenCV.js hosted locally on Cloudflare Pages after build-time download.
+
+## Limitations
+- This is **not** V6.7.2 integrated skier tracking. V6.6.16 tracking remains unchanged.
+- Homography is image-to-image geometry, NOT a direct physical camera rotation measurement.
+- Frame pairs with few features, significant parallax, occlusions or fast panning can be rejected or return misleading results. RANSAC inlier count alone is not proof of correct gate alignment.
+- No automatic semantic classification into overhead/level/uphill views; no skier identity or video compositing.
+- Code syntax and ZIP checks passed; Firefox/Cloudflare end-to-end execution has NOT been verified.
 
 ## Deploy
-Use a separate GitHub branch `multiview-course-diagnostic`, keeping `scripts/build.mjs` in the scripts directory. Cloudflare Pages build command `npm run build`, output `dist`. DO NOT overwrite `main` or the validated identity-tracking baseline.
+Extract all files, keeping `scripts/build.mjs` in its folder. Use a preview branch `v6.7.1-camera-motion` rather than replacing the user's validated production version. Cloudflare Pages build command `npm run build`, output directory `dist`, root repository root.
 
-## Next engineering stage
-Run on the new Multi-View footage, inspect suspected cuts and compare matching within the same camera segment. Then implement temporal offset search and per-segment gate geometry checks before any integration into the main app.
+## Test
+Upload a new mid-slope continuous camera-pan video. Begin with 0.4-second interval, minimum 25 RANSAC inliers and 4-pixel median error. Inspect rows around the skier passing the camera; export CSV and check for reliable transformations across viewpoint changes. Only after validation should these transforms be fed into the V6.6.16 identity tracker.

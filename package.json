@@ -1,1 +1,1 @@
-{"name":"skivision-v6617-multiview-diagnostic","version":"6.6.17","private":true,"scripts":{"build":"node scripts/build.mjs"},"engines":{"node":">=18"}}
+{"name":"skivision-ai-v6-7-1-camera-motion","version":"6.7.1","private":true,"scripts":{"build":"node scripts/build.mjs"},"engines":{"node":">=18"}}
