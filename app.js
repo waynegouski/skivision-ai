@@ -1,5 +1,5 @@
 'use strict';
-import {FilesetResolver,ImageSegmenter} from './vendor/vision_bundle.mjs';import {Tracker} from './tracker.js';import {enhanceSkierMask} from './equipment.js';
+import {FilesetResolver,ImageSegmenter} from './vendor/vision_bundle.mjs';import {Tracker} from './tracker.js';import {enhanceSkierMask} from './equipment.js';import {SkiVisionVideoExporter} from './video-export.js';
 const $=id=>document.getElementById(id),W=640,H=360,OW=1280,OH=720,A=document.createElement('video'),B=document.createElement('video');
 [A,B].forEach(v=>{v.muted=true;v.playsInline=true;v.preload='auto'});
 const low=document.createElement('canvas');low.width=W;low.height=H;const lc=low.getContext('2d',{willReadFrequently:true});const tracker=new Tracker(W,H);
@@ -20,4 +20,48 @@ function mappedLayer(bImage,mask,h){const result=document.createElement('canvas'
 function paint(frame){for(const id of ['original','mask','tracked','sprayView','warped']){const c=$(id),g=c.getContext('2d');g.clearRect(0,0,W,H)}$('original').getContext('2d').putImageData(frame.b,0,0);$('mask').getContext('2d').drawImage(maskCanvas(frame.raw),0,0);const tg=$('tracked').getContext('2d');tg.drawImage(maskCanvas(frame.selected),0,0);if(frame.box){const [x0,y0,x1,y1]=frame.box;tg.strokeStyle='#25e8ff';tg.lineWidth=3;tg.strokeRect(x0,y0,x1-x0,y1-y0)}$('sprayView').getContext('2d').drawImage(maskCanvas(frame.sprayMask),0,0);$('warped').getContext('2d').drawImage(frame.layer,0,0);const c=$('result').getContext('2d');c.clearRect(0,0,OW,OH);c.drawImage(frame.aHD,0,0);c.drawImage(frame.layer,0,0,OW,OH);say('frameInfo',`帧 ${idx+1}/${frames.length} · A ${frame.ta.toFixed(2)}s / B ${frame.tb.toFixed(2)}s · 原掩码 ${frame.rawCount} px · 追踪 ${frame.state} · 配准 ${frame.aligned?'成功':'失败'} · Tracker ${frame.selectedCount} px · 映射有效 ${frame.warpCount} px · 飞雪候选 ${frame.extraPixels} px · ${frame.reason}`)}
 $('analyze').onclick=async()=>{if(busy)return;const x=Number($('ta').value),y=Number($('tb').value),duration=Math.max(1,Math.min(5,Number($('dur').value)||3)),fps=Math.max(2,Math.min(10,Number($('fps').value)||5)),conf=Math.max(.1,Math.min(.9,Number($('conf').value)||.4));if(![x,y].every(Number.isFinite)||x<0||y<0||x+duration>=A.duration||y+duration>=B.duration){say('status','起点或时长超出视频范围');return}busy=true;cancel=false;frames=[];tracker.reset();previousBFrame=null;controls();const total=Math.floor(duration*fps)+1;try{for(let i=0;i<total;i++){if(cancel)break;const t=i/fps;await Promise.all([seek(A,x+t),seek(B,y+t)]);const a=grab(A),b=grab(B),raw=maskFrom(b,conf),tracked=tracker.update(raw);const enhanced=enhanceSkierMask(tracked.mask,b,tracked.box,previousBFrame,W,H,{pad:Number($('sprayPad').value),motionThreshold:Number($('motionThreshold').value)});previousBFrame=b;const m=await match(a,b),layer=m.ok?mappedLayer(b,enhanced.mask,m.H):mappedLayer(b,enhanced.mask,null);const hd=document.createElement('canvas');hd.width=OW;hd.height=OH;hd.getContext('2d').drawImage(A,0,0,OW,OH);const pixels=layer.getContext('2d').getImageData(0,0,W,H).data;let count=0;for(let j=3;j<pixels.length;j+=4)if(pixels[j]>100)count++;const rawCount=raw.filter(v=>v>100).length,selectedCount=enhanced.mask.filter(v=>v>100).length;const reason=rawCount<12?'RAW_MASK_EMPTY':tracked.state==='lost'?'TRACKER_TARGET_LOST':!m.ok?'INVALID_HOMOGRAPHY':count<12?'WARPED_MASK_EMPTY':'OK';frames.push({ta:x+t,tb:y+t,aHD:hd,b,raw,selected:enhanced.mask,sprayMask:enhanced.spray,extraPixels:enhanced.extraPixels,box:tracked.box,state:tracked.state,aligned:m.ok,layer,rawCount,selectedCount,warpCount:count,reason,error:m.error||''});$('progress').value=Math.round(100*(i+1)/total);say('status',`已分析 ${i+1}/${total}`);await new Promise(r=>setTimeout(r,0))}}catch(e){say('status','分析中断：'+e.message)}finally{busy=false;idx=0;controls();if(frames.length)paint(frames[0]);const empty=frames.filter(f=>f.rawCount<12).length,lost=frames.filter(f=>f.state==='lost').length,failed=frames.filter(f=>!f.aligned).length,off=frames.filter(f=>f.aligned&&f.warpCount<12).length;say('metrics',`原始掩码缺失 ${empty} 帧；Tracker 丢失 ${lost} 帧；配准失败 ${failed} 帧；映射后不可见 ${off} 帧；重新关联 ${tracker.reacquired} 次。` );const positive=frames.filter(f=>f.extraPixels>0),totalSpray=frames.reduce((n,f)=>n+f.extraPixels,0),maxSpray=Math.max(0,...frames.map(f=>f.extraPixels));say('spraySummary',`飞雪候选：${positive.length}/${frames.length} 帧非零，累计 ${totalSpray} px，单帧最大 ${maxSpray} px；第8帧 ${frames[7]?.extraPixels??'无'} px；第16帧 ${frames[15]?.extraPixels??'无'} px。候选不等于真实飞雪。`)}};
 $('jump8').onclick=()=>{if(frames.length){idx=Math.min(7,frames.length-1);paint(frames[idx])}};$('jump16').onclick=()=>{if(frames.length){idx=Math.min(15,frames.length-1);paint(frames[idx])}};$('cancel').onclick=()=>cancel=true;$('prev').onclick=()=>{idx=Math.max(0,idx-1);paint(frames[idx])};$('next').onclick=()=>{idx=Math.min(frames.length-1,idx+1);paint(frames[idx])};$('csv').onclick=()=>{const rows=['A_time,B_time,raw_mask_pixels,tracker_pixels,tracker_state,aligned,warped_pixels,reason,error'];for(const f of frames)rows.push([f.ta.toFixed(3),f.tb.toFixed(3),f.rawCount,f.selectedCount,f.extraPixels,f.state,f.aligned,f.warpCount,f.reason,JSON.stringify(f.error)].join(','));const u=URL.createObjectURL(new Blob([rows.join('\n')],{type:'text/csv'})),a=document.createElement('a');a.href=u;a.download='SkiVision_V6_2_B_Diagnostics.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),15000)};
+
+// V6.5.1: export the ACTUAL analyzed A+B frames from V6.4a.
+// The existing six diagnostic canvases and processing pipeline remain unchanged.
+const exportPanel=document.createElement('section');
+exportPanel.style.cssText='background:#183a50;color:white;padding:16px;border-radius:12px;margin:16px 0';
+exportPanel.innerHTML=`<h2>V6.5.1 · Generate Video</h2>
+<p>First run “分析 B 捕捉流程”. This exports those analyzed frames, not unprocessed portions of the video.</p>
+<label>Output FPS <select id="exportFps"><option value="5">5</option><option value="10">10</option></select></label>
+<button type="button" id="generateVideo">Generate Video</button>
+<button type="button" id="cancelVideo">Cancel</button>
+<button type="button" id="downloadVideo" disabled>Download WebM</button>
+<progress id="exportProgress" value="0" max="100" style="display:block;width:100%;margin:10px 0"></progress>
+<p id="exportStatus" role="status">Waiting for analyzed frames.</p>
+<canvas id="exportCanvas" width="1280" height="720" style="width:100%;max-width:800px;aspect-ratio:16/9"></canvas>`;
+(document.querySelector('main')||document.body).appendChild(exportPanel);
+const exportCanvas=document.getElementById('exportCanvas');
+const exportCtx=exportCanvas.getContext('2d');
+const exportStatus=t=>document.getElementById('exportStatus').textContent=t;
+let generatedVideo=null,exporter=null;
+function renderAnalyzedFrame(t,canvas){
+  const sourceFps=Math.max(2,Math.min(10,Number(document.getElementById('fps').value)||5));
+  const i=Math.min(frames.length-1,Math.floor(t*sourceFps));
+  const f=frames[i];if(!f)throw Error('No frame at time '+t);
+  exportCtx.setTransform(1,0,0,1,0,0);
+  exportCtx.clearRect(0,0,1280,720);
+  exportCtx.drawImage(f.aHD,0,0,1280,720);
+  exportCtx.drawImage(f.layer,0,0,1280,720);
+}
+document.getElementById('generateVideo').addEventListener('click',async()=>{
+  if(busy){exportStatus('Analysis is still running.');return}
+  if(!frames.length){exportStatus('Analyze A+B first.');return}
+  const fps=Number(document.getElementById('exportFps').value);
+  const sourceFps=Math.max(2,Math.min(10,Number(document.getElementById('fps').value)||5));
+  generatedVideo=null;document.getElementById('downloadVideo').disabled=true;
+  exporter=new SkiVisionVideoExporter({canvas:exportCanvas,renderFrame:renderAnalyzedFrame,
+    onProgress:p=>{document.getElementById('exportProgress').value=p.percent;exportStatus(`Encoding ${p.frame}/${p.total}`)}});
+  try{generatedVideo=await exporter.generate({duration:frames.length/sourceFps,fps,fileName:'SkiVision_V6_5_1.webm'});
+    document.getElementById('downloadVideo').disabled=false;
+    exportStatus('Video generated. Download WebM.');
+  }catch(e){exportStatus('Export failed: '+e.message)}
+});
+document.getElementById('cancelVideo').addEventListener('click',()=>exporter?.cancel());
+document.getElementById('downloadVideo').addEventListener('click',()=>{if(generatedVideo)SkiVisionVideoExporter.download(generatedVideo)});
+
 workerInit();segInit();
