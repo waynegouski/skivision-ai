@@ -1,18 +1,9 @@
-// V6.3: constant-velocity Kalman tracking with IoU and mask-component association.
 export class Tracker {
- constructor(w,h){this.w=w;this.h=h;this.reset()}
- reset(){this.state=null;this.P=[100,100,100,100];this.missed=0;this.total=0;this.found=0;this.longest=0;this.reacquired=0;this.lastBox=null;this.lastMask=null;this.reason='UNINITIALIZED'}
- predict(){if(!this.state)return null;let [x,y,vx,vy]=this.state;this.state=[x+vx,y+vy,vx,vy];this.P=this.P.map((p,i)=>Math.min(10000,p+(i<2?40:15)));return this.state}
- updateKalman(x,y){if(!this.state){this.state=[x,y,0,0];this.P=[80,80,80,80];return}const old=this.state.slice(),kx=this.P[0]/(this.P[0]+90),ky=this.P[1]/(this.P[1]+90);this.state[0]+=kx*(x-this.state[0]);this.state[1]+=ky*(y-this.state[1]);this.state[2]=.7*old[2]+.3*(x-(old[0]-old[2]));this.state[3]=.7*old[3]+.3*(y-(old[1]-old[3]));this.P[0]*=1-kx;this.P[1]*=1-ky}
- static iou(a,b){if(!a||!b)return 0;const x0=Math.max(a[0],b[0]),y0=Math.max(a[1],b[1]),x1=Math.min(a[2],b[2]),y1=Math.min(a[3],b[3]);const inter=Math.max(0,x1-x0+1)*Math.max(0,y1-y0+1),aa=(a[2]-a[0]+1)*(a[3]-a[1]+1),bb=(b[2]-b[0]+1)*(b[3]-b[1]+1);return inter/(aa+bb-inter||1)}
- components(mask){const w=this.w,h=this.h,seen=new Uint8Array(w*h),q=new Int32Array(w*h),out=[];for(let i=0;i<w*h;i++){if(seen[i]||mask[i]<95)continue;let head=0,tail=1,count=0,sx=0,sy=0,x0=w,y0=h,x1=0,y1=0;q[0]=i;seen[i]=1;while(head<tail){const j=q[head++],x=j%w,y=(j/w)|0;count++;sx+=x;sy+=y;x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);for(const k of [j-1,j+1,j-w,j+w]){if(k<0||k>=w*h||seen[k]||mask[k]<95)continue;const xx=k%w,yy=(k/w)|0;if(Math.abs(xx-x)+Math.abs(yy-y)!==1)continue;seen[k]=1;q[tail++]=k}}if(count>=8&&count<20000)out.push({x:sx/count,y:sy/count,count,box:[x0,y0,x1,y1]})}return out}
- update(mask){this.total++;const candidates=this.components(mask),prediction=this.predict();let best=null,bestScore=-Infinity;const radius=prediction?Math.min(140,55+Math.hypot(prediction[2],prediction[3])*2+this.missed*18):Infinity;
- for(const c of candidates){const dist=prediction?Math.hypot(c.x-prediction[0],c.y-prediction[1]):0;if(dist>radius)continue;const overlap=Tracker.iou(c.box,this.lastBox),areaRatio=this.lastBox?Math.min((c.box[2]-c.box[0]+1)*(c.box[3]-c.box[1]+1)/Math.max(1,(this.lastBox[2]-this.lastBox[0]+1)*(this.lastBox[3]-this.lastBox[1]+1)),10):1;const areaPenalty=Math.abs(Math.log(Math.max(.1,areaRatio)))*8;const score=Math.sqrt(c.count)*2.5+overlap*65-dist*.7-areaPenalty;if(score>bestScore){bestScore=score;best=c}}
- if(!best&&this.missed>=3&&candidates.length){ // Explicit global reacquisition, still rejects large appearance changes.
-  for(const c of candidates){const dist=prediction?Math.hypot(c.x-prediction[0],c.y-prediction[1]):0;const overlap=Tracker.iou(c.box,this.lastBox);const score=Math.sqrt(c.count)*2+overlap*40-dist*.25;if(score>bestScore){bestScore=score;best=c}}if(best&&prediction&&Math.hypot(best.x-prediction[0],best.y-prediction[1])>180)best=null;
-  if(best)this.reacquired++;
- }
- if(!best){this.missed++;this.longest=Math.max(this.longest,this.missed);this.reason='TRACKER_TARGET_LOST';if(this.missed>6){this.state=null;this.lastBox=null}return {mask:new Uint8Array(mask.length),state:'lost',box:null,reason:this.reason,confidence:0}}
- this.updateKalman(best.x,best.y);this.missed=0;this.found++;this.lastBox=best.box;const selected=new Uint8Array(mask.length),[x0,y0,x1,y1]=best.box;for(let y=Math.max(0,y0-5);y<=Math.min(this.h-1,y1+5);y++)for(let x=Math.max(0,x0-5);x<=Math.min(this.w-1,x1+5);x++){const i=y*this.w+x;selected[i]=mask[i]}this.lastMask=selected;this.reason='DETECTED';return {mask:selected,state:'detected',box:best.box,reason:this.reason,confidence:best.count}
+ constructor(w,h){this.w=w;this.h=h;this.center=null;this.reacquired=0;this.misses=0;}
+ reset(){this.center=null;this.misses=0;this.reacquired=0}
+ update(mask){let x0=this.w,y0=this.h,x1=-1,y1=-1,sx=0,sy=0,n=0;for(let y=0;y<this.h;y++)for(let x=0;x<this.w;x++){const i=y*this.w+x;if(mask[i]>110){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);sx+=x;sy+=y;n++}}
+ if(n<15){this.misses++;if(this.misses>4)this.center=null;return {mask:new Uint8Array(mask.length),box:null,state:'lost'}}
+ const center=[sx/n,sy/n];if(this.center&&Math.hypot(center[0]-this.center[0],center[1]-this.center[1])>110){this.misses++;return {mask:new Uint8Array(mask.length),box:null,state:'jump_rejected'}}
+ if(this.misses>0)this.reacquired++;this.misses=0;this.center=center;return {mask,box:[x0,y0,x1,y1],state:'tracked'};
  }
 }
