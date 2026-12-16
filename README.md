@@ -1,27 +1,27 @@
-# SkiVision AI V6.6 - Detector Benchmark (complete test website)
+# SkiVision AI V6.6.1 Full-Video Global Tracking Beta
 
-This is a standalone Cloudflare Pages **detection comparison** page, NOT a replacement for the existing V6.5.9 A+B video compositor.
+This is a COMPLETE, independent Cloudflare Pages detection-and-tracking benchmark, based on V6.6. It does not replace the working A+B compositor.
 
-## Purpose
-V6.5.9 improved tracking but B still disappears after the final gate. Compare the same B frames with the existing EfficientDet-Lite0 detector and a higher-capacity EfficientDet-Lite2 detector before changing the compositor.
-
-## Features
-- Upload B video, choose start time, duration (0 = whole video), FPS 2/5/10/15 and confidence threshold.
-- Run both models on the **same 640x360 decoded video frames**.
-- Inspect both candidate boxes side-by-side, including the time around the last gate.
-- Report per-model frames with at least one person candidate and export per-frame CSV.
-- No changes to the existing V6.5.9 production code or A/B video parameters.
+## Implementation
+1. Analyze the **entire selected B video** with both EfficientDet-Lite0 and EfficientDet-Lite2 at the selected 2/5/10 FPS.
+2. Save all person candidates from both models, not just the highest-scoring box. Fuse overlapping candidates (IoU > 0.45).
+3. After all frames are processed, run a whole-video dynamic-programming track association using detection confidence, spatial continuity, size change and overlap.
+4. Select a long, smooth track globally rather than committing to the highest-confidence detection in frame one.
+5. Interpolate gaps of up to five missing sampled frames **only between two observed boxes**. The interpolated position is marked and is NOT a reconstructed skier image.
+6. Review each frame and export every candidate plus the selected global trajectory as CSV.
 
 ## Important limitations
-- Candidate detection rate is NOT correct skier identification rate. Another person may produce a candidate even if the target skier is missed. Inspect the actual box position.
-- EfficientDet-Lite2 is not YOLO and is not an instance segmentation model. It may be slower and still miss small skiers.
-- No tracker, segmentation, A+B composite, snow spray, or WebM export in this standalone benchmark. Do not overwrite the production main branch.
-- JavaScript syntax, DOM references and ZIP integrity were checked. Cloudflare build, model downloads and Firefox end-to-end detection have not been verified.
+- The global scoring is a heuristic. It can select a different visible person or switch identity when trajectories cross. It does NOT yet incorporate gate positions, person appearance embeddings, ByteTrack, or a trained skier-specific model.
+- The 640x360 sampling and 2/5/10 FPS may miss small or fast-moving skiers. Full video processing may take time and memory.
+- There is NO person segmentation, skis/poles/snow spray extraction, course alignment, A/B synchronization or WebM composite export in this standalone V6.6.1 benchmark.
+- No actual Firefox/Cloudflare end-to-end validation has been completed. JS syntax, synthetic trajectory unit test, DOM reference checks and ZIP integrity were checked.
 
 ## Deploy
-Use a preview branch or separate Cloudflare Pages project. Build command: `npm run build`, output directory: `dist`. The build downloads the two MediaPipe detector models from Google's model bucket and hosts them with the app. Keep the existing V6.5.9 production deployment untouched.
+Use a new Cloudflare Pages preview project or GitHub branch `v6.6.1-global-tracking`; do NOT overwrite the existing main production compositor.
+- Build command: `npm run build`
+- Output directory: `dist`
+- Root directory: repository root
+- The build copies `global-tracker.js` and downloads Lite0/Lite2 models at build time.
 
 ## Test
-Upload the same B ski clip, choose FPS matching the previous run, confidence 0.15. Review the time after the final gate. If Lite2 consistently finds the correct skier when Lite0 does not, integrate Lite2 into a separate V6.6 compositor test; otherwise investigate a skier-specific detector or higher-resolution model.
-
-Sources: Google MediaPipe Object Detector docs https://developers.google.com/edge/mediapipe/solutions/vision/object_detector
+Upload `412_9330.mov`, use the same 5 FPS and 0.15 threshold as V6.6, and analyze the full video. Inspect the selected box near 8.4-9.4 seconds and after the final gate. Download the CSV and distinguish OBSERVED vs INTERPOLATED vs MISSING. Only integrate the track into the compositor after the target identity is visually confirmed across the entire run.
