@@ -1,22 +1,22 @@
-# SkiVision AI V6.6.16 - Final Frame Candidate Diagnostics
+# SkiVision AI V6.6.17 Multi-View Identity Diagnostic
 
-This is a **complete deployable diagnostic source package**, based on V6.6.15. The existing global tracking, backward priority, gate handling, image-guided recovery and final-frame local recovery remain unchanged.
+Based directly on the user-provided V6.6.16 source files. **The original V6.6.16 tracking modules are copied unchanged.**
 
-## New in V6.6.16
-- On the last sampled frame, draw every actual detector candidate in dashed yellow/orange rectangles, with confidence scores C1, C2, etc.
-- Show the final-frame recovery decision (e.g. `RECOVERED`, `MISSING_REFERENCE`, `GATE_CONTAMINATION`, `MOTION_CONFLICT`) directly in the frame information.
-- Distinguish the selected trajectory from detector candidates; a candidate is not proof of correct skier identity.
-- No changes to frames 1-53 or to the recovery acceptance thresholds.
+## New
+- Experimental multi-view identity hypothesis in `multiview-tracker.js`: choose a clear, relatively large person candidate anywhere in the video as an anchor, then associate detections forward and backward using color appearance, scale and motion.
+- Display its candidate track as **yellow dashed MULTIVIEW TEST** boxes, alongside the original V6.6.16 baseline. Yellow boxes are not automatically considered correct.
+- Firefox video seek: one retry after 350 ms, 6.5-second timeout per attempt and error timestamps.
+- Original V6.6.16 final-frame diagnostic remains.
 
-## Why this is useful
-The user visually verified the skier in the late frames even when the tracker reports `MISSING`. We need to determine whether the correct skier is present among detector candidates, or whether the image-based recovery itself rejected the true location. Lowering thresholds blindly can switch to a gate or another skier.
+## Important limitations
+- This is an **experimental identity diagnostic**, not a validated solution for the three-view `385_4300.MP4` clip. An automatic large-person anchor may be a bystander or another skier.
+- Camera pan compensation and robust re-identification are not yet implemented. The clothing-color signature can be distorted by light, snow and distance.
+- The V6.6.16 pipeline has hardcoded recovery anchors near frame 42. Those remain intact to avoid regressing the previously validated 54-frame clip; they are not automatically correct for a new clip.
+- At 2 FPS the detector can miss rapid turns. Higher FPS might trigger Firefox decode/seek errors.
+- No segmentation or two-skier composite in this diagnostic build.
+
+## Deployment
+Upload all files preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Prefer a preview branch; do not replace the validated `main` without a rollback point.
 
 ## Test
-1. Deploy on a preview branch; do not replace the validated production site.
-2. Upload the same skier video and run full-video analysis.
-3. Move the slider to the final frame (54/54 in the prior clip).
-4. Inspect the selected box, dashed candidate boxes and `FINAL` reason.
-5. If none of the candidates covers the skier, a stronger detector or local image search is required. If a candidate does cover the skier, investigate identity scoring.
-
-## Verification status
-JavaScript syntax and ZIP integrity checks passed. Actual Firefox behavior and correct last-frame identity have **not** been validated.
+Analyze `385_4300.MP4` at 2 FPS and threshold 0.15. Compare the original V6.6.16 boxes against the yellow MULTIVIEW TEST candidate in downhill, level and uphill views. Record the first wrong frame, whether the yellow box selected another skier/gate, and the chosen anchor frame. Do not call the new algorithm validated until those frames have been visually checked.
