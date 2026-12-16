@@ -1,25 +1,27 @@
-# SkiVision AI V6.6.11 Clean Anchor Propagation Beta
+# SkiVision AI V6.6.12 Bidirectional Framewise Tracking Beta
 
-Complete Cloudflare Pages tracking diagnostic based on V6.6.10. This is not a two-skier composite.
+Complete Cloudflare Pages tracking diagnostic based on V6.6.11. This is not a two-skier composite.
 
-## What changed
-- Preserve frames 1–42 and the V6.6.10 frame-43 CLEAN_ANCHOR.
-- The previous V6.6.10 pipeline computed turn-aware cubic interpolation before the frame-43 anchor was repaired. When image matching failed, it displayed the stale interpolation. V6.6.11 explicitly replaces those stale boxes for frames 44–47.
-- For each of frames 44–47, use a CLEAN_ANCHOR-seeded forward color/texture match and an independent backward match from frame 48's trusted detection.
-- Accept `ANCHOR_PROPAGATED` only when both image matches pass a mean-color-error limit of 49 and agree within 18 analysis pixels.
-- Use a velocity prediction for local search. Successful frames update the next frame's reference.
-- If image evidence fails, mark `UNVERIFIED` with **no box** rather than display the known-bad old interpolation. The per-frame UI reports the rejection reason and forward/backward errors.
-- Keep left/right comparison (V6.6.8 baseline vs V6.6.11) and the same Lite0/Lite2 detectors.
+## Fixes
+- Preserve V6.6.10's clean frame-43 anchor and the reliable frame-48 detection.
+- Run two **independent adjacent-frame image matching chains**: 43→44→45→46→47 and 48→47→46→45→44. One chain failing does not prevent the other from reaching the intermediate frames.
+- Compare both estimates. Accept `BIDIRECTIONAL_MATCHED` (teal) only if their positions agree within 18 pixels and each appearance match is within its configured error limit.
+- If only one direction succeeds, require a stricter error <=42 and drift <=35 pixels from the anchor-to-anchor motion prior; label it `ONE_WAY_TENTATIVE` (yellow), not a confirmed detection.
+- If both fail or conflict, mark `UNVERIFIED` with no box and display the reason. Do not reuse the stale V6.6.8 cubic interpolation.
+- Keep the left/right comparison and original candidate CSV export.
 
-## Verification
-- JavaScript syntax and ZIP integrity checked.
-- Synthetic moving textured object near a stationary red flag, moving 8 pixels per frame: frames 2–5 were ANCHOR_PROPAGATED at x=48.5, 58.5, 65.5, 73.5, compared with expected x=48, 56, 64, 72. Both anchors were preserved.
-- Actual Firefox video frames 44–47 were NOT run in this environment. The synthetic result is not proof that the real skier will be tracked.
+## Validation
+- JS syntax and ZIP integrity checks passed.
+- Synthetic 6-frame textured moving target with a stationary red flag: 4/4 intermediate frames were `BIDIRECTIONAL_MATCHED` at x=48,56,64,72; both anchors preserved.
 
 ## Limitations
-- Color-template matching may still be contaminated by flag pixels, occlusion or camera motion. If the appearance match fails, `UNVERIFIED` is expected and intentionally shows no box.
-- Frame 53–54 recovery is unchanged in this version. No third detector or automatic gate order.
-- No skier segmentation, ski/pole/snow-spray extraction or final two-skier video composite.
+- The actual ski video for this 54-frame test is not present in this execution session. Browser/real-video correctness of frames 44–47 is NOT verified.
+- This is color/texture template matching, not an instance segmentation model. Red gate occlusion, large skier pose changes and camera movement can still defeat matching.
+- Frame 53–54 logic is unchanged. No third detector or automatic confirmed gate order.
+- No final two-skier composition, skis/poles or snow-spray extraction.
 
-## Deploy
-Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Keep your working main branch until frames 43–48 are visually verified.
+## Deployment
+Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Keep known-good `main` intact until frame-by-frame validation.
+
+## Test
+Use the same video, 5 FPS and threshold 0.15. Check frame 43 CLEAN_ANCHOR, frames 44–47 (teal BIDIRECTIONAL_MATCHED or yellow ONE_WAY_TENTATIVE), and frame 48 RECOVERED. The UI should show directional error/rejection details. Verify frames 1–42 remain unchanged.
