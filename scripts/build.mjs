@@ -3,7 +3,7 @@ import path from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 fs.mkdirSync('dist/vendor/wasm',{recursive:true});
-const files=['index.html','style.css','app.js','global-tracker.js','recovery.js','flow-tracker.js','skier-flow.js','gate-aware.js','gate-sequence.js','image-refine.js','clean-anchor.js','anchor-propagation.js','bidirectional-tracker.js','tail-recovery.js','camera-motion.js','identity-reselect.js','trajectory-overlay.js'];
+const files=['index.html','style.css','app.js','global-tracker.js','recovery.js','flow-tracker.js','skier-flow.js','gate-aware.js','gate-sequence.js','image-refine.js','clean-anchor.js','anchor-propagation.js','bidirectional-tracker.js','tail-recovery.js','camera-motion.js','identity-reselect.js','trajectory-overlay.js','gate-anchored.js'];
 for(const f of files)fs.copyFileSync(f,path.join('dist',f));
 const pkg='node_modules/@mediapipe/tasks-vision';
 if(!fs.existsSync(pkg))throw Error('npm install required');
@@ -15,4 +15,6 @@ for(const [name,url] of [['efficientdet_lite0.tflite','https://storage.googleapi
  if(fs.existsSync(local))fs.copyFileSync(local,dest);else await download(url,dest);
  if(fs.statSync(dest).size<100000)throw Error('Invalid model '+name);
 }
-console.log('SkiVision V6.7.5 complete tracking build');
+if(fs.existsSync('vendor/opencv.js'))fs.copyFileSync('vendor/opencv.js','dist/vendor/opencv.js');else await download('https://docs.opencv.org/4.12.0/opencv.js','dist/vendor/opencv.js');
+if(fs.statSync('dist/vendor/opencv.js').size<100000)throw Error('Invalid OpenCV.js');
+console.log('SkiVision V6.7.6 gate-anchored tracking build');
