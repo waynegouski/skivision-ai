@@ -43,7 +43,17 @@ function paintTrack(c,f,t,track=null,frameIndex=0){c.putImageData(f.image,0,0);i
  c.lineWidth=3;c.setLineDash(t.status==='INTERPOLATED'?[8,6]:[]);c.strokeRect(b.x,b.y,b.w,b.h);c.setLineDash([]);
  c.fillStyle='#061d2b';const label=t.status+' '+(t.source||'');c.fillRect(Math.max(0,b.x),Math.max(0,b.y-23),Math.min(210,8*label.length+12),22);c.fillStyle='#fff';c.font='bold 13px sans-serif';c.fillText(label.slice(0,25),Math.max(0,b.x)+5,Math.max(17,b.y-6));}
 function drawDirection(c,b,color,label){if(!b)return;c.save();c.strokeStyle=color;c.lineWidth=2;c.setLineDash([5,3]);c.strokeRect(b.x,b.y,b.w,b.h);c.setLineDash([]);c.fillStyle=color;c.font='bold 13px sans-serif';c.fillText(label,Math.max(0,b.x),Math.max(13,b.y-6));c.restore()}
-function show(i){if(!globalResult||!frames.length)return;const f=frames[i],t=globalResult.track[i],old=globalResult.baselineTrack[i];paintTrack(baselineCtx,f,old);paintTrack(ctx,f,t,globalResult.track,i);
+function drawRawDetections(c,f){
+ const sets=[{name:'Lite0',boxes:f.a||[],color:'#17c8ff'},{name:'Lite2',boxes:f.b||[],color:'#ffae36'}];
+ c.save();c.lineWidth=2;c.font='bold 11px sans-serif';
+ for(const group of sets){c.strokeStyle=group.color;c.fillStyle=group.color;
+  group.boxes.forEach((b,j)=>{c.setLineDash(group.name==='Lite2'?[6,3]:[]);c.strokeRect(b.x,b.y,b.w,b.h);
+   const label=group.name+' '+(j+1)+' '+(100*b.score).toFixed(0)+'%';
+   const yy=Math.max(12,b.y+(group.name==='Lite2'?13:-4));c.fillText(label,b.x+2,yy);
+  });}
+ c.restore();
+}
+function show(i){if(!globalResult||!frames.length)return;const f=frames[i],t=globalResult.track[i],old=globalResult.baselineTrack[i];paintTrack(baselineCtx,f,old);paintTrack(ctx,f,t,globalResult.track,i);if($('showRaw')?.checked)drawRawDetections(ctx,f);
  const directions=globalResult.bidirectional?.directions?.[i];if(directions){drawDirection(ctx,directions.forwardBox,'#28b7ff','FORWARD');drawDirection(ctx,directions.backwardBox,'#c884ff','BACKWARD')}
  // Final-frame diagnostic: draw all detector candidates without changing the chosen track.
  if(i===frames.length-1){const tail=globalResult.tailRecovery||{};const candidates=[...(f.candidates||[])].sort((a,b)=>(b.score||0)-(a.score||0));
@@ -51,7 +61,7 @@ function show(i){if(!globalResult||!frames.length)return;const f=frames[i],t=glo
   candidates.forEach((b,j)=>{ctx.strokeStyle=j===0?'#ffe16b':'#ff8c68';ctx.strokeRect(b.x,b.y,b.w,b.h);ctx.fillStyle='#071a2a';ctx.fillRect(b.x,Math.max(0,b.y-17),96,16);ctx.fillStyle='#fff';ctx.fillText('C'+(j+1)+' '+(b.score||0).toFixed(2),b.x+3,Math.max(13,b.y-4))});ctx.restore();
   set('status','最终帧恢复诊断：'+(tail.status||'未知')+'；候选 '+candidates.length+' 个。黄色/橙色虚线仅表示检测候选，不表示正确滑雪者。');
  }
- const diag=globalResult.bidirectional?.diagnostics?.find(d=>d.frame===i+1);set('frameInfo',`帧 ${i+1}/${frames.length} · ${f.time.toFixed(2)}s · 旧 ${old.status} → 新 ${t.status} · 候选 ${f.candidates.length}${diag?' · '+diag.status+' '+(diag.reason||'')+' · 误差 '+(diag.forwardError?.toFixed(1)??'-')+'/'+(diag.backwardError?.toFixed(1)??'-'):''}${i===frames.length-1?' · FINAL '+(globalResult.tailRecovery?.status||'UNKNOWN'):''}`)}
+ const diag=globalResult.bidirectional?.diagnostics?.find(d=>d.frame===i+1);set('frameInfo',`Lite0 ${f.a.length} 框 · Lite2 ${f.b.length} 框 · 帧 ${i+1}/${frames.length} · ${f.time.toFixed(2)}s · 旧 ${old.status} → 新 ${t.status} · 候选 ${f.candidates.length}${diag?' · '+diag.status+' '+(diag.reason||'')+' · 误差 '+(diag.forwardError?.toFixed(1)??'-')+'/'+(diag.backwardError?.toFixed(1)??'-'):''}${i===frames.length-1?' · FINAL '+(globalResult.tailRecovery?.status||'UNKNOWN'):''}`)}
 $('analyze').addEventListener('click',async()=>{if(busy||!lite0||!lite2||!Number.isFinite(video.duration))return;const fps=Number($('fps').value),threshold=Number($('threshold').value),start=Number($('start').value),requested=Number($('duration').value);if(!Number.isFinite(start)||start<0||start>=video.duration||!Number.isFinite(requested)||requested<0||!Number.isFinite(threshold)||threshold<.05||threshold>.8){set('status','输入参数不合法');return}const duration=Math.max(0,Math.min(requested||video.duration-start,video.duration-start)-.05),total=Math.max(1,Math.ceil(duration*fps));busy=true;cancel=false;frames=[];globalResult=null;gateLinks=null;gateStats=null;controls();$('progress').value=0;
  try{for(let i=0;i<total;i++){if(cancel)break;const t=start+i/fps;await seek(t);sc.drawImage(video,0,0,W,H);const image=sc.getImageData(0,0,W,H),a=boxes(lite0,threshold),b=boxes(lite2,threshold),candidates=fuseCandidates(a,b);frames.push({time:t,image,a,b,candidates});$('progress').value=Math.round(100*(i+1)/total);set('status',`Pass 1: 检测 ${i+1}/${total} 帧，已保存所有候选`);await new Promise(r=>setTimeout(r,0))}
  if(!cancel&&frames.length){set('status','Pass 2: 全视频全局轨迹关联与双向缺口修复...');await new Promise(r=>setTimeout(r,0));const multi=$('multiView')?.checked;
@@ -77,7 +87,7 @@ $('analyze').addEventListener('click',async()=>{if(busy||!lite0||!lite2||!Number
  }catch(e){set('status','分析失败：'+e.message)}finally{busy=false;controls();if(cancel)set('status','已取消分析')}});
 $('cancel').addEventListener('click',()=>{cancel=true});$('slider').addEventListener('input',()=>show(Number($('slider').value)));$('showTrajectory')?.addEventListener('change',()=>{if(globalResult)show(Number($('slider').value))});$('gateAnchored')?.addEventListener('change',()=>{if(globalResult)show(Number($('slider').value))});
 $('analyzeGates')?.addEventListener('click',async()=>{if(!globalResult||!frames.length||busy)return; if(!opencv){set('gateStatus','正在按需加载 OpenCV，请稍候...');await initOpenCV();if(!opencv)return}busy=true;cancel=false;$('analyzeGates').disabled=true;set('gateStatus','正在计算相邻帧背景配准...');try{const result=await buildGateLinks(opencv,frames,globalResult.track,{cancelled:()=>cancel,onProgress:(i,n,valid)=>set('gateStatus',`背景配准 ${i}/${n} · 可靠连接 ${valid}`)});gateLinks=result.links;gateStats=result;set('gateStatus',`背景配准完成：${result.valid}/${result.total} 对可靠。失败位置会断开轨迹。`);show(Number($('slider').value))}catch(e){set('gateStatus','背景配准失败：'+e.message)}finally{busy=false;$('analyzeGates').disabled=false}});
-$('download').addEventListener('click',()=>{if(!globalResult)return;const lines=['time_seconds,frame,status,track_x,track_y,track_w,track_h,source,model,candidate_id,candidate_x,candidate_y,candidate_w,candidate_h,score'];frames.forEach((f,i)=>{const t=globalResult.track[i],b=t.box;const base=[f.time.toFixed(3),i+1,t.status,b?b.x.toFixed(2):'',b?b.y.toFixed(2):'',b?b.w.toFixed(2):'',b?b.h.toFixed(2):'',t.source];if(!f.candidates.length)lines.push([...base,'','','','','','',''].join(','));else f.candidates.forEach(c=>lines.push([...base,c.models.join('+'),c.id,c.x.toFixed(2),c.y.toFixed(2),c.w.toFixed(2),c.h.toFixed(2),c.score.toFixed(4)].join(',')))});const link=document.createElement('a'),u=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}));link.href=u;link.download='SkiVision_V6_7_9_Occlusion_Recovery.csv';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),30000)});
+$('download').addEventListener('click',()=>{if(!globalResult)return;const lines=['time_seconds,frame,status,track_x,track_y,track_w,track_h,source,model,candidate_id,candidate_x,candidate_y,candidate_w,candidate_h,score'];frames.forEach((f,i)=>{const t=globalResult.track[i],b=t.box;const base=[f.time.toFixed(3),i+1,t.status,b?b.x.toFixed(2):'',b?b.y.toFixed(2):'',b?b.w.toFixed(2):'',b?b.h.toFixed(2):'',t.source];if(!f.candidates.length)lines.push([...base,'','','','','','',''].join(','));else f.candidates.forEach(c=>lines.push([...base,c.models.join('+'),c.id,c.x.toFixed(2),c.y.toFixed(2),c.w.toFixed(2),c.h.toFixed(2),c.score.toFixed(4)].join(',')))});const link=document.createElement('a'),u=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}));link.href=u;link.download='SkiVision_V6_7_10_Dual_Model_Diagnostic.csv';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),30000)});
 let opencvLoading=null;
 function initOpenCV(){
  if(opencv)return Promise.resolve(true);
@@ -110,3 +120,5 @@ function initOpenCV(){
  return opencvLoading;
 }
 init();
+
+$('showRaw')?.addEventListener('change',()=>{if(globalResult&&frames.length)show(Number($('slider').value)||0)});

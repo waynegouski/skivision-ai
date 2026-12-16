@@ -1,30 +1,19 @@
-# SkiVision AI V6.7.9 Occlusion-Aware Recovery Beta
+# SkiVision AI V6.7.10 Dual-Model Color Diagnostic
 
-Complete source based on V6.7.8. Preserves Lite0/Lite2 detection, multi-view motion compensation, gate analysis, OpenCV initialization fix, identity lock and appearance recovery.
+Complete source based on V6.7.9. Both existing Lite0 and Lite2 models run on every sampled frame. The raw model results are drawn **simultaneously** on the main video preview:
 
-## New
-- `occlusion-propagation.js` checks short gaps between reliable detections for overlapping candidate boxes and labels uncertain predicted positions `OCCLUDED`, not `OBSERVED`.
-- After a confirmed detection/reacquisition, it propagates the identity anchor forward to search subsequent candidate boxes using appearance, size, position and motion.
-- Requires supporting candidate evidence in the next frame before marking a propagated recovery as `OBSERVED`.
-- Exposes counts of occlusion predictions and confirmed propagation recoveries.
+- **Cyan solid boxes:** Lite0 raw person detections.
+- **Orange dashed boxes:** Lite2 raw person detections.
+- **Green tracking box:** final tracking algorithm selection.
+- Each raw box includes its model, index and confidence percent. A checkbox shows/hides raw detections; the frame information reports counts for each model.
 
-## User-reported scenarios
-- Frames 17-18: first overlap between B and another visible person. The new occlusion state is intended to preserve the target hypothesis without treating a predicted box as a true observation.
-- Frames 65-67 and 86-89: previous target switches and missing detections. The recovery stage tries nearby appearance-consistent candidates and rejects unrelated objects.
-- Frame 128 onward: a successful appearance reacquisition can now seed forward propagation, instead of being an isolated recovered frame.
+This is deliberately a diagnostic visualization, **not a claimed tracking accuracy improvement**. The tracking/fusion algorithms remain unchanged. The goal is to determine whether the correct skier was detected by Lite0, Lite2, both or neither at the moments of track failure.
 
-## Limits
-- This is a lightweight image histogram and geometric tracker, not a trained ReID model or true optical-flow occlusion tracker.
-- Overlap alone does not prove an occlusion. False `OCCLUDED` labels are possible.
-- Predicted boxes are NOT confirmed detections. Recovery requires next-frame evidence.
-- No guarantee that the same target is correctly tracked across every camera movement or that frames 17/18, 65/67, 86/89, 128+ are fixed.
-- No double-skier video compositing in this diagnostic build.
+## Test
+Upload the current B video, run full-video detection, inspect the user-observed failure intervals (17-18, 65-67, 86-89 and 128 onward). Compare the cyan/orange raw boxes with the green final selection. If either model detects the correct skier but green selects a flag, the fusion/tracking layer is the likely fault. If neither detects the skier, a different detector or crop strategy is needed.
 
-## Verification
-- JavaScript syntax checks passed.
-- Synthetic test: recovers appearance-consistent moving target through short missing gaps and rejects a flag-only candidate.
-- ZIP integrity check passed.
-- Actual 267-frame video pixels were not available to this test, so real-world tracking accuracy remains unverified. The old CSV contains coordinates, not image data.
+## Deployment
+Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages: build command `npm run build`, output `dist`. Do not replace the working production branch until verified.
 
-## Deploy
-Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Do not replace production `main` until visual regression tests pass.
+## Validation
+JavaScript syntax and ZIP integrity checked. Cloudflare build and browser visual behavior not yet tested.
