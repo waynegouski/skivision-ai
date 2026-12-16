@@ -1,17 +1,29 @@
-# SkiVision AI V6.5.3 B continuity beta
+# SkiVision AI V6.5.5 Gate Ghosting Diagnostic
 
-Complete source based on V6.5.2, retaining the same controls and values for A start, B start, duration and FPS.
+**This is a diagnostic add-on, not a complete replacement website.** It deliberately does not change your working model initialization, tracker, A/B start, duration, FPS, background alignment, or WebM export.
 
-## Change
-- Added short temporal alpha smoothing for B's segmentation mask.
-- If B is briefly lost, the current B video pixels are displayed through a fading previous mask for up to two analyzed frames. This may cause ghosting, so the fallback is deliberately brief.
-- Reset mask state at the start of every new analysis.
-- Keeps the 1280x720 A background, OpenCV registration, MediaPipe segmentation, snow candidate extraction, Generate WebM, preview and download.
+## Install
+1. Upload `diagnostics.js` to the repository root.
+2. Ensure `scripts/build.mjs` copies `diagnostics.js` to `dist` alongside `app.js`.
+3. Add `import {createGateDiagnostics} from './diagnostics.js';` to the top of the existing module `app.js`.
+4. Create the UI once: `const gateDiagnostics = createGateDiagnostics({mount: document.querySelector('main') || document.body, width:640, height:360});`
+5. In the existing frame-analysis loop, immediately after obtaining the original B `ImageData`, raw MediaPipe mask, and final mapped B layer, call:
 
-## Limitations
-- This is NOT reliable skier re-identification, leg reconstruction, or true optical-flow tracking. A stale mask may include snow background or misalign after rapid camera motion. The original segmentation model may still omit legs, skis and poles.
-- No changes to the existing manual A/B start, duration or FPS settings. Default duration 3 seconds, FPS 5, A start 0, B start 0.5. Duration 0 selects full common duration, but memory usage can be excessive.
-- Code syntax and ZIP integrity verified. Firefox runtime and WebM export not verified.
+```js
+gateDiagnostics.update({
+  source: b,                 // original B ImageData (640x360)
+  rawMask: raw,             // RAW MediaPipe mask, before tracker/fading/snow
+  mappedLayer: layer,       // mapped B layer canvas (rescaled to 640x360 for diagnosis)
+  timeA: A.currentTime,
+  timeB: B.currentTime
+});
+```
 
-## Deploy
-Upload the full source preserving scripts/build.mjs. Cloudflare Pages build command npm run build, output directory dist. Use a preview branch first to protect the working main deployment.
+6. Keep the existing final composite unchanged. Pause at a frame with ghosting and compare the three panels.
+
+## Interpret
+- Gate appears white in raw mask: MediaPipe is including gate/background pixels.
+- Raw mask clean but mapped layer shows gate: tracker/mask augmentation or layer mapping is introducing it.
+- Mapped B layer clean but final composite ghosts: inspect final render/canvas reuse, or gate mismatch already present in A.
+
+This does not auto-fix gate ghosting. It isolates the stage without reducing B capture rate. The current repository app.js was not available as a file in this runtime, so the exact integration points must be adjusted to its actual variable names. JavaScript syntax is checked; Firefox integration is not tested.
