@@ -1,24 +1,22 @@
-# SkiVision AI V6.5.5 Gate Ghosting Diagnostic - full deployable beta
+# SkiVision AI V6.5.6 Detection-First Segmentation Beta
 
-This is a COMPLETE standalone Cloudflare Pages website, not a patch. It contains the site UI, frame analysis, three diagnostic panels, a composite canvas, WebM recording/player/download, OpenCV worker, and build script.
+Complete Cloudflare Pages source, based on V6.5.5 gate diagnostics. This changes the B extraction pipeline to **independent person detection first**, followed by a 384x384 crop segmentation restricted to the detected box. It does not use the old whole-scene mask as the final alpha mask.
 
-## Purpose
-Locate the source of double gates without altering masks after MediaPipe segmentation:
-- B original frame
-- RAW MediaPipe person mask (before any tracking, fading, or snow enhancement)
-- B layer after homography and alpha mask
+## Included
+- MediaPipe EfficientDet-Lite0 COCO person detector and MediaPipe selfie segmenter, locally hosted by Cloudflare Pages.
+- The detector picks a person box and uses position continuity to avoid sudden target changes. It reports detected/missed counts.
+- The segmenter processes only a box expanded around the selected person; all pixels outside the box are transparent, preventing distant fencing and snow from being copied across the whole image.
+- Preserves the original V6.5.5 A/B start, duration, FPS, 1280x720 A background, ORB/RANSAC registration, diagnostic panels, WebM generation/player/download.
+- No model-generated snow or invented skier pixels.
 
-Only video A is used as the opaque 1280x720 background. The B layer uses original person mask and is transformed with OpenCV ORB/RANSAC homography.
+## Important limitations
+- This is **not YOLO**, not true skier instance segmentation, and not full-frame optical flow. EfficientDet-Lite0 may fail on small distant skiers, so B may be missing more often. Cropped selfie segmentation can still include gates inside the box, or omit legs, skis, poles, snow spray.
+- A fixed manual B offset is retained; no automatic earliest-gate synchronization.
+- WebM recording and Cloudflare build have not been end-to-end tested. The source passed JS syntax and archive checks only.
+- This is a separate beta, not a verified improvement. Compare on the same frames against V6.5.5 before replacing the production version.
 
-## Important scope and limitations
-- This is a deliberately isolated diagnostic baseline. It does NOT include the prior tracker, equipment or snow-spray enhancements, and B may be missing more often. That isolation is intentional to locate ghosting.
-- The A/B start, duration, FPS and confidence controls are preserved (0, 0.5, 3, 5, 0.4 defaults). Duration 0 attempts full common time, but memory use is high.
-- No automatic gate event synchronization. No claim of complete skis/poles or real snow spray.
-- Video generation is implemented with MediaRecorder and a browser video player, but output frame pacing/duration and codec support are not verified in Firefox.
-- Code passed JS syntax, HTML element-reference and ZIP integrity checks. Cloudflare build and browser end-to-end processing were NOT tested.
-
-## Deploy
-Extract all files to the GitHub repository, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Deploy to a preview branch first, because uploading to `main` replaces the current live site.
+## Deployment
+Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Build downloads `efficientdet_lite0.tflite` and the existing MediaPipe/OpenCV assets.
 
 ## Test
-Upload the same A/B videos, set A=0, B=0.5, duration=3, FPS=5. Analyze, move the frame slider to the gate ghosting moment, and compare all three panels. Then test Generate WebM and playback. Do not merge until both analysis and export succeed.
+Upload `410_1923.mov` and `412_9330.mov`, A=0, B=0.5, duration=3, FPS=5. Analyze. Check whether the middle diagnostic panel no longer contains the far snowfield and red fence, then verify B capture rate and the WebM player. If no person box is detected, the B mask is deliberately empty.
