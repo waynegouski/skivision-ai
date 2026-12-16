@@ -1,27 +1,20 @@
-# SkiVision AI V6.6.6 Skier-Focused Motion Tracking (experimental)
+# SkiVision AI V6.6.7 Gate-Occlusion Diagnostic Beta
 
-Complete Cloudflare Pages tracking diagnostic, based on V6.6.5. This is NOT the final two-video composite.
+Based on V6.6.6. Preserves Lite0/Lite2 detection, global trajectory, candidate recovery, and focused optical flow.
 
-## Targeted fix
-- Preserve Lite0/Lite2 detections and V6.6.4 candidate recovery.
-- Keep the first 42 tracking frames untouched by the new postprocessor.
-- For missing/interpolated frames, use the previous box's colored texture (rather than all snow/gate features) and a velocity-predicted local search.
-- Cross-check appearance displacement with pyramidal LK optical flow, reject large disagreements and abrupt jumps.
-- Show accepted results as `FOCUSED_TRACKED`; otherwise keep the prior INTERPOLATED or MISSING status rather than claim a successful observation.
-- Retain existing CSV output and debugging interface.
+## New
+- `gate-aware.js` marks red/blue gate-colored pixels and a small neighboring exclusion zone.
+- Computes overlap of an estimated skier box with gate-colored regions.
+- When >22% of a predicted box overlaps likely gate color, labels `GATE_OCCLUDED` (orange) instead of claiming reliable optical-flow tracking.
+- Frames OBSERVED/RECOVERED and first 42 frames remain untouched by this postprocessor.
 
-## Tests completed
-- JavaScript syntax and ZIP integrity checks.
-- Synthetic 180x110 sequence with a moving red textured object and a stationary red gate: focused tracker followed +8 pixels per frame (x=45,53,61), with 2 FOCUSED_TRACKED results. This tests motion discrimination in a simplified scene, not real ski footage.
+## Critical scope
+This is a **gate occlusion diagnostic**, NOT yet automatic PASSED/ACTIVE/NEXT gate sequencing. A single frame cannot distinguish which of two overlapping gates was previously passed. That requires stable gate IDs, course coordinates, and gate-crossing events across time. This code intentionally does not invent gate identity or use an unverified gate sequence to move the skier box.
 
-## Limitations
-- The original 54-frame ski video has not been run through this V6.6.6 implementation. Actual frame 44-47 and 53-54 accuracy remains unverified.
-- The recovered frame-43 box includes part of a gate, so color-template matching can still lock to it. Background/camera motion and occlusion remain failure modes.
-- This is not a trained semantic skier mask. A box marked FOCUSED_TRACKED is a motion estimate, not a verified detection.
-- No third detector, no two-skier composition, no ski/pole/snow-spray extraction.
+The mask uses simple red/blue color rules, which may include clothing or miss shadowed flags. `GATE_OCCLUDED` is a warning, not proof of an incorrect tracker box. The actual 54-frame ski video has not been end-to-end tested with this version.
 
 ## Deployment
-Upload all extracted files to a preview branch of `waynegouski/skivision-ai`, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Do not replace the working main branch until frames 43-54 are visually checked.
+Upload all files, preserving `scripts/build.mjs`, to a preview branch. Cloudflare Pages build command `npm run build`, output directory `dist`. Keep known-good main intact until browser testing.
 
-## Acceptance test
-Use the same video, 5 FPS and threshold 0.15. Confirm frames 1-42 remain correct. Check whether the new purple FOCUSED_TRACKED boxes actually cover the skier at frames 44-47; inspect frame 53-54 separately. If they remain MISSING, do not count that as a successful recovery.
+## Test
+Review frames 43-48 and check whether orange warnings coincide with overlapping flags. Confirm frames 1-42 remain unchanged and frames 53-54 remain honestly missing if no reliable detection is available. Do not treat this beta as finished gate-order tracking or a two-skier composite.
