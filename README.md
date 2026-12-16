@@ -1,25 +1,27 @@
-# SkiVision AI V6.7.2 - B Skier Multi-View Tracking Beta
+# SkiVision AI V6.7.3 - Multi-Hypothesis Identity Re-selection Beta
 
-This is a full source package based on the actual V6.6.16 JS modules, not the standalone camera diagnostic. All V6.6.16 Lite0/Lite2, global tracking, optical-flow, bidirectional recovery, gate filtering, visual tracking boxes and CSV remain included.
+Complete deployable tracking diagnostic built directly from V6.7.2 and retaining the V6.6.16 baseline branch.
 
-## New
-- Optional checkbox: **半山腰多视角补偿**. Uncheck to run the unchanged V6.6.16 tracking pipeline for overhead-video regression.
-- `camera-motion.js` estimates conservative adjacent-frame background translation using textured patches, excluding the tracked box and obvious red/blue gates.
-- When a frame is MISSING/INTERPOLATED/UNVERIFIED, the new postprocessor checks background-compensated person candidates with adaptive box-size allowance (up to 9x area) and local position gating.
-- If no credible candidate exists, it may draw a `CAMERA_PREDICTED` box for at most three samples; this is explicitly **not** a confirmed detection.
-- Existing OBSERVED/RECOVERED boxes are not overwritten by the new postprocessor.
+## Changes
+- In multi-view mode, remove the fixed 42nd-frame recovery/anchor assumptions used for the old overhead clip.
+- Build multiple full-video candidate trajectories from Lite0/Lite2 detections instead of committing to the first large/high-confidence person.
+- Link candidates with position, approximate background translation, scale change, confidence, and overlap; reward sustained approach/passing size variation.
+- Re-evaluate the entire identity path; previously OBSERVED boxes are not automatically protected in multi-view mode.
+- Only interpolate gaps of 1-2 missing samples between observed endpoints; otherwise show MISSING. No hallucinated skier box beyond last confirmed detection.
+- Multi-view checkbox OFF follows the old V6.6.16 pipeline for regression comparison.
 
 ## Limitations
-- Camera motion here is a coarse 2D translation estimate, NOT a full ORB/RANSAC homography or physical camera rotation. Fast pans, zoom and perspective changes may still fail.
-- The new assistance is a conservative experimental layer; it cannot ensure every frame tracks B. Predicted boxes may be wrong and must not be counted as successful detection.
-- This package is a tracking diagnostic, not skier extraction, ski equipment, snow spray or double-video compositing.
-- Syntax and synthetic motion tests were run. No end-to-end browser test on the new mid-slope footage has been completed.
+- The camera-motion estimate is a coarse 2D patch translation, not full homography or physical camera rotation.
+- The heuristic global scorer can still select the wrong person, especially when another candidate has a stronger approach/passing pattern.
+- No appearance re-identification model is included. It is NOT guaranteed to keep B through all frames.
+- This remains a tracking diagnostic, not a skier/gear/snow-spray extractor or dual-video compositor.
+- Code syntax and a synthetic two-track regression were checked. Browser runtime and real mid-slope footage have NOT been validated.
 
 ## Deploy
-Use a new GitHub branch `v6.7.2-b-tracking` to preserve the validated V6.6.16 version. Cloudflare Pages build command `npm run build`, output directory `dist`. The build downloads Lite0/Lite2 during build time. Upload all source files, including `camera-motion.js` and `scripts/build.mjs`.
+Upload all extracted files to a GitHub preview branch `v6.7.3-identity-reselect` preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Do not replace the V6.6.16 known-good main version before validating.
 
-## Validation
-1. On the known overhead B video, uncheck multi-view and compare all boxes with V6.6.16. They should be unchanged.
-2. On the mid-slope continuous B video, check multi-view and run full analysis.
-3. Inspect approaching, passing and moving-away frames. Distinguish OBSERVED, CAMERA_RECOVERED, CAMERA_PREDICTED and MISSING.
-4. Do not integrate into skier extraction until green boxes are visually confirmed across the camera pan.
+## Test
+1. On the original overhead clip, uncheck multi-view mode and compare V6.6.16 frames.
+2. On the mid-slope clip, check multi-view mode and analyze all frames at 5 FPS.
+3. Check which candidate is selected at the first reliable frame, near camera passage, and during retreat. Inspect identity switches rather than just detection count.
+4. Export CSV. If the wrong person is still selected, the next step is explicit appearance re-identification or a one-time reference box, not further blind threshold lowering.
