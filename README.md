@@ -1,22 +1,11 @@
-# SkiVision AI V6.4a Snow Spray Review Beta
+# SkiVision AI V6.5 equipment.js patch
 
-This complete deployable source package is based on V6.4. It keeps the same ORB/RANSAC worker, Kalman-style tracker, experimental spray mask and A-only HD background.
+This is a **single-file replacement patch**, not a complete website deployment package.
 
-## New review features
-- Direct buttons to inspect sampled frames 8 and 16 without repeated clicking.
-- Summary after analysis: frames with nonzero spray candidates, total candidate pixels, maximum per-frame candidates, and exact counts for frames 8 and 16.
-- The existing six diagnostic panels, per-frame metrics and CSV remain available.
-
-## Interpretation
-- A positive spray count is a *candidate*, not proof of real snow spray. Check the spray mask against B original and the final composite.
-- The first frame has no previous B frame, so zero spray candidates is expected.
-- A 640x360 frame-difference heuristic without camera-motion compensation can mistake camera motion or snow texture for spray.
-
-## Known limitations
-- No automatic semantic snow-spray or ski-equipment segmentation; no guaranteed complete B.
-- Up to 5 seconds of diagnostic analysis, not a complete video exporter.
-- `vendor/opencv.js` and `vendor/selfie_segmenter.tflite` are not bundled. Cloudflare build downloads them if not present in GitHub and may time out.
-- JS syntax and ZIP integrity checks passed. Actual Cloudflare/Firefox end-to-end execution has not been validated.
-
-## Deployment
-Upload extracted files to a GitHub preview branch, preserving scripts/build.mjs. Cloudflare Pages build command `npm run build`, output directory `dist`. Compare with V6.4 before merging to main.
+- Replace only `equipment.js` in your existing V6.4a/V6.5 GitHub repository.
+- Preserve existing `app.js`, `tracker.js`, `opencv-worker.js`, `index.html`, and Cloudflare build settings.
+- The exported `enhanceSkierMask(personMask, frame, box, previousFrame, width, height, opts)` API is unchanged.
+- The module has no imports or model initialization.
+- The enhancement detects nearby bright, changing pixels from the real B frame and blends them with partial opacity. It does not synthesize snow.
+- It is a heuristic without camera-motion compensation, so gates, moving background, or camera pans can still cause false positives. Skis and poles may remain missing.
+- JavaScript syntax and ZIP integrity were checked, but Firefox end-to-end behavior was not verified.
