@@ -1,24 +1,29 @@
-# SkiVision AI V6.7.5 Integrated Trajectory & Center-Persistence Beta
+# SkiVision AI V6.7.6 - Gate-Anchored Trajectory Beta
 
-Complete deployable source built from the user's V6.7.4 files, including the previously separate trajectory-overlay.js patch.
+Complete deployable source based on the V6.7.5 integrated tracking website. All Lite0/Lite2 detection, V6.6.16 overhead baseline mode, multi-view identity selection, boxes and CSV remain.
 
-## Integrated
-- `app.js` imports `drawTrajectory` and `scoreTrajectory` from `trajectory-overlay.js`.
-- The right comparison canvas draws the previous 30 tracked positions as a 1px, 30%-opacity gray-blue line for observed detections, and a muted yellow dashed line for interpolated positions. The current green box is drawn above the line.
-- A visible checkbox toggles trajectory display without re-running detection.
-- The summary shows a global center-persistence score and real detection coverage, excluding interpolated and predicted boxes from the coverage numerator.
-- The source and build output include `trajectory-overlay.js`; `scripts/build.mjs` copies all original V6.7.4 modules and both Lite0/Lite2 assets.
-- V6.6.16 overhead baseline branch remains available when the multi-view checkbox is unchecked.
+## New
+- `gate-anchored.js`: background feature registration for each adjacent sampled frame using OpenCV.js ORB, BFMatcher ratio test, RANSAC homography.
+- The person's earlier box centers are projected through verified background transformations into the current frame before drawing the trail. This aims to show movement **relative to the static snow course/gates**, not relative to camera panning.
+- Ignore the selected person box (plus margin) during feature matching. Require >=24 RANSAC inliers and <=4px median reprojection error; reject extreme warps.
+- Break the trail whenever a background match fails, instead of stitching unrelated views into a false continuous curve.
+- 1px, low-opacity blue-gray line for observed detections, muted yellow dashed for predicted frames. Last 30 sampled frames.
+- Checkbox `相对旗门/雪道背景的稳定轨迹` toggles between gate-anchored and original image-coordinate trajectory.
+- Separate `计算背景锚定轨迹` button computes background transforms after the original full-video tracking analysis. It reports reliable pair count and may take time.
+- OpenCV.js is downloaded during Cloudflare build, hosted from the same Pages origin.
 
-## Important limitations
-- The global center-persistence score is **diagnostic only** in this build; it does not re-rank all alternative identity hypotheses or automatically force the correct B selection. V6.7.4 multi-view selection is unchanged.
-- The displayed trajectory is in image coordinates, not a camera-stabilized snow-course coordinate system. A camera pan can bend the line even if identity is correct.
-- A smooth trajectory does not prove correct identity. The user-confirmed frame 99 and last-frame C2 remain manual validation checkpoints.
-- This is a skier tracking diagnostic, not full skier segmentation, ski equipment extraction, snow spray compositing or double-video rendering.
-- JavaScript syntax, source import paths, ZIP integrity and synthetic score/overlay tests have been checked. Actual Cloudflare build and Firefox video runtime have not been validated.
+## Limitations
+- This is an experimental **background-anchored image trajectory**, not a 3D world-coordinate path and not direct detection of gate poles. It relies on static background features including gates, trees and terrain.
+- Homography may fail under parallax, major camera rotation, feature-poor snow or occlusion. It intentionally disconnects the path when unreliable.
+- The selected B identity is still the V6.7.5 output. This change **does not fix** identity switches to other skiers or gates. The user-confirmed frame 99 and last-frame C2 remain regression checkpoints.
+- CPU and memory costs increase, especially at 5 FPS for a 53-second video. This is a tracking diagnostic, not a full double-skier compositor.
+- JavaScript syntax, ZIP integrity, and synthetic projective-chain tests passed. Cloudflare build and Firefox actual video runtime have NOT been validated.
 
-## Deployment
-Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command: `npm run build`; output directory: `dist`. Do not replace the validated production baseline before testing.
+## Deploy
+Upload all extracted files on a preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Preserve the validated V6.6.16 baseline on main until tested.
 
-## First test
-Upload the same 385_4300.MP4, use 5 FPS, enable multi-view and analyze. The new right canvas should display a thin, subdued trajectory behind the current box. Toggle it off and on. Check the known B reference at frame 99 and the final-frame C2 candidate. A score improvement alone does not mean the selected track is B.
+## Test
+1. Upload `385_4300.MP4`, 5 FPS, enable multi-view, analyze full video.
+2. Click `计算背景锚定轨迹` and wait for a reliable-pair summary.
+3. At frames 18-19, 99, 105 and 267, inspect the dim trail. A failed registration should break the trail.
+4. Uncheck gate-anchored mode to compare the old screen-space trail. The green detection box and selected identity must not change.
