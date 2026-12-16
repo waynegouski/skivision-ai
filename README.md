@@ -1,27 +1,27 @@
-# SkiVision AI V6.7.3 - Multi-Hypothesis Identity Re-selection Beta
+# SkiVision AI V6.7.4 Passing-Anchor Center-Weighted Tracking Beta
 
-Complete deployable tracking diagnostic built directly from V6.7.2 and retaining the V6.6.16 baseline branch.
+This is a full deployable source package based on V6.7.3 and retaining the V6.6.16 overhead tracking branch.
 
-## Changes
-- In multi-view mode, remove the fixed 42nd-frame recovery/anchor assumptions used for the old overhead clip.
-- Build multiple full-video candidate trajectories from Lite0/Lite2 detections instead of committing to the first large/high-confidence person.
-- Link candidates with position, approximate background translation, scale change, confidence, and overlap; reward sustained approach/passing size variation.
-- Re-evaluate the entire identity path; previously OBSERVED boxes are not automatically protected in multi-view mode.
-- Only interpolate gaps of 1-2 missing samples between observed endpoints; otherwise show MISSING. No hallucinated skier box beyond last confirmed detection.
-- Multi-view checkbox OFF follows the old V6.6.16 pipeline for regression comparison.
+## New identity-selection behavior
+- In mid-slope multi-view mode, score full candidate trajectories with **40% center proximity near the candidate's largest-area passing event**, 25% approach/pass/away scale trend, 20% continuity, 10% detector confidence and 5% movement.
+- The 40% center score is used to choose the identity track, NOT to force every later detection toward the center. A tracked skier may legitimately move to the image edge.
+- Enforce a minimum trajectory length (12% of sampled frames) and span (15%) to reduce preference for a brief central bystander.
+- Display the selected passing-anchor frame and centrality score in analysis metrics.
+- No hardcoded frame-107/C2 identity. The user-verified frame 107 C2 is an acceptance check, not a production constant.
+- Checkbox OFF retains the V6.6.16 overhead processing branch.
 
-## Limitations
-- The camera-motion estimate is a coarse 2D patch translation, not full homography or physical camera rotation.
-- The heuristic global scorer can still select the wrong person, especially when another candidate has a stronger approach/passing pattern.
-- No appearance re-identification model is included. It is NOT guaranteed to keep B through all frames.
-- This remains a tracking diagnostic, not a skier/gear/snow-spray extractor or dual-video compositor.
-- Code syntax and a synthetic two-track regression were checked. Browser runtime and real mid-slope footage have NOT been validated.
+## Known limitations
+- The weights are experimental and may still select the wrong person; the trajectory DP may omit a correct candidate before final scoring.
+- Passing-anchor size and center position are proxies, not a true depth or camera-distance measurement.
+- Camera-motion module is still a coarse translation estimate. No appearance re-identification network.
+- This is a B-skier detection/tracking diagnostic, NOT final segmentation or double-video compositing.
+- Syntax, ZIP integrity, and a synthetic two-track regression are checked; Firefox and real mid-slope footage are NOT yet validated.
 
 ## Deploy
-Upload all extracted files to a GitHub preview branch `v6.7.3-identity-reselect` preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Do not replace the V6.6.16 known-good main version before validating.
+Extract all files, keeping scripts/build.mjs. Cloudflare Pages build command `npm run build`, output directory `dist`. Prefer preview branch `v6.7.4-passing-anchor` so the known-good V6.6.16 is not overwritten.
 
 ## Test
-1. On the original overhead clip, uncheck multi-view mode and compare V6.6.16 frames.
-2. On the mid-slope clip, check multi-view mode and analyze all frames at 5 FPS.
-3. Check which candidate is selected at the first reliable frame, near camera passage, and during retreat. Inspect identity switches rather than just detection count.
-4. Export CSV. If the wrong person is still selected, the next step is explicit appearance re-identification or a one-time reference box, not further blind threshold lowering.
+1. New mid-slope B video: check the multi-view box and analyze full video at 5 FPS.
+2. Inspect the selected passing anchor around the skier's nearest approach, then track identity toward both ends.
+3. At frame 107 verify that the selected candidate is C2 (as confirmed by the user), not C3. Do not interpret an OBSERVED status alone as identity correctness.
+4. On the original overhead video, uncheck multi-view and compare with V6.6.16.

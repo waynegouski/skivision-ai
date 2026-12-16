@@ -26,18 +26,39 @@ export function reselectIdentity(frames,{maxGap=4,minScore=.13}={}){
    if(candidate>dp[i]){dp[i]=candidate;previous[i]=j;length[i]=length[j]+1;peak[i]=Math.max(peak[j],area(cur));start[i]=start[j]}
   }
  }
- // Prefer a long, high-confidence trajectory with plausible approach/pass/away size variation.
- // Do not automatically select the earliest/largest person in the first frame.
- let best=-Infinity,end=-1;for(let i=0;i<nodes.length;i++){
-  if(length[i]<Math.min(4,n))continue;
-  const span=nodes[i].t-start[i]+1,coverage=length[i]/span;
-  const initial=nodes[i];let first=initial;for(let j=i;previous[j]>=0;j=previous[j])first=nodes[previous[j]];
-  // Mid-slope pass signature: object grows approaching the camera and may shrink afterward.
-  // A distant high-confidence stationary person should not win solely on detection score.
-  const peakRatio=peak[i]/Math.max(1,Math.min(area(first),area(initial)));
-  const passageBonus=Math.min(10,Math.max(0,Math.log(peakRatio))*3.5);
-  const score=dp[i]+length[i]*.65+Math.log1p(peak[i])*.5+coverage*3+passageBonus-(span-length[i])*.35;
-  if(score>best){best=score;end=i}
+ // Passing-anchor selection: prioritize the skier near the frame center at the
+ // local area peak. Centrality is 40% of identity selection, NOT every-frame tracking.
+ // Keep trajectories long enough to avoid choosing a transient central bystander.
+ const width=frames[0]?.image?.width||640,height=frames[0]?.image?.height||360;
+ const central=b=>{const [x,y]=ctr(b);return clamp(1-Math.hypot((x-width/2)/(width/2),(y-height/2)/(height/2))/Math.SQRT2,0,1)};
+ function pathFor(i){const path=[];for(let j=i;j>=0;j=previous[j]){path.push(nodes[j]);if(previous[j]<0)break}return path.reverse()}
+ function identityScore(path){
+  const peakIndex=path.reduce((best,b,i)=>area(b)>area(path[best])?i:best,0),peakNode=path[peakIndex];
+  const near=path.slice(Math.max(0,peakIndex-2),Math.min(path.length,peakIndex+3));
+  const centerScore=near.reduce((sum,b)=>sum+central(b),0)/near.length;
+  const before=path[0],after=path.at(-1),peakArea=area(peakNode);
+  const approach=clamp(Math.log(peakArea/area(before))/Math.log(6),0,1);
+  const retreat=clamp(Math.log(peakArea/area(after))/Math.log(6),0,1);
+  const passage=(approach+retreat)/2;
+  const span=after.t-before.t+1,continuity=clamp(path.length/span,0,1);
+  const confidence=path.reduce((sum,b)=>sum+clamp(b.score,0,1),0)/path.length;
+  // Approximate movement beyond background camera motion; center is only an anchor cue.
+  let displacement=0;for(let j=1;j<path.length;j++){
+   const [x,y]=ctr(path[j]),[px,py]=ctr(path[j-1]);displacement+=Math.hypot(x-px,y-py)
+  }
+  const motion=clamp(displacement/Math.max(1,path.length-1)/25,0,1);
+  const weighted=.40*centerScore+.25*passage+.20*continuity+.10*confidence+.05*motion;
+  return {weighted,centerScore,passage,continuity,confidence,motion,peakFrame:peakNode.t,peakCenter:ctr(peakNode)};
+ }
+ let best=-Infinity,end=-1,passingAnchor=null;
+ for(let i=0;i<nodes.length;i++){
+  if(length[i]<Math.max(4,Math.ceil(n*.12)))continue;
+  const path=pathFor(i),span=path.at(-1).t-path[0].t+1;
+  if(span<Math.max(4,Math.ceil(n*.15)))continue;
+  const features=identityScore(path);
+  // Small coverage tie-breaker; do not allow a long off-center track to dominate.
+  const score=features.weighted+.03*clamp(path.length/Math.max(1,n),0,1);
+  if(score>best){best=score;end=i;passingAnchor=features}
  }
  if(end<0)return {...empty,cameraMotion:motions,summary:{...empty.summary,identityHypotheses:nodes.length}};
  const chosen=new Map();for(let i=end;i>=0;i=previous[i]){const b=nodes[i];chosen.set(b.t,b);if(previous[i]<0)break}
@@ -47,6 +68,6 @@ export function reselectIdentity(frames,{maxGap=4,minScore=.13}={}){
   const l=keys[k-1],r=keys[k],gap=r-l;if(gap<2||gap>3)continue;const a=track[l].box,b=track[r].box;
   for(let t=l+1;t<r;t++){const u=(t-l)/gap,box={};for(const key of ['x','y','w','h'])box[key]=a[key]*(1-u)+b[key]*u;box.score=0;track[t]={time:frames[t].time,status:'INTERPOLATED',box,source:'short-gap only (not confirmed)'}}
  }
- const summary={observed:track.filter(t=>t.status==='OBSERVED').length,interpolated:track.filter(t=>t.status==='INTERPOLATED').length,missing:track.filter(t=>t.status==='MISSING').length,identityHypotheses:nodes.length,firstObserved:keys[0],lastObserved:keys.at(-1)};
+ const summary={observed:track.filter(t=>t.status==='OBSERVED').length,interpolated:track.filter(t=>t.status==='INTERPOLATED').length,missing:track.filter(t=>t.status==='MISSING').length,identityHypotheses:nodes.length,firstObserved:keys[0],lastObserved:keys.at(-1),passingAnchorFrame:passingAnchor?.peakFrame,passingCenterScore:passingAnchor?.centerScore,passingScore:passingAnchor?.weighted};
  return {track,summary,cameraMotion:motions};
 }
