@@ -1,22 +1,28 @@
-# SkiVision AI V6.5.8 - Reacquisition Diagnostics Beta
+# SkiVision AI V6.5.9 Target Association + Segmentation Recovery Beta
 
-Complete Cloudflare Pages source based on V6.5.7, which the user confirmed recovers B after frame 30 but loses B around frame 117.
+## Provenance
+This is a **complete reconstructed beta** using the previously established V6.5.8 functional architecture and requirements. The original V6.5.8 ZIP was not mounted in this execution session, so this package is **not a byte-for-byte patch of that archive**. Do not assume identical behavior outside the specifically listed functions.
 
-## Changes
-- Preserves the V6.5.7 occlusion recovery and A/B start, duration, FPS, 1280x720 A background, ORB/RANSAC and WebM controls.
-- Uses a rolling history of five detected bounding-box areas to assess scale change.
-- During extended loss (>15 analyzed frames), evaluates full-frame person candidates with size plausibility and conservative confidence instead of only the old target location.
-- Each analyzed frame now records a reason visible in the frame slider: `OK`, `DETECTION_LOST`, `TRACK_REJECTED_DISTANCE`, `TRACK_REJECTED_SIZE`, `TRACK_REJECTED`, `SEGMENTATION_EMPTY`, or `REGISTRATION_FAILED`.
-- Reports total detection misses, mask-empty frames, registration failures, and reacquisition count.
+## New behavior
+- Person detector candidates scored using detection confidence, bounding-box IoU, center distance, and size ratio.
+- Second-pass IoU association if the distance gate rejects every candidate.
+- Conservative single-person reacquisition after 15 missed analyzed frames.
+- Candidate is committed to the track only if its segmentation has at least 12 pixels with alpha > 100.
+- Empty segmentation triggers one larger-crop retry (1.6x) without immediately committing the candidate.
+- Per-frame reasons and scores in the diagnostic slider; aggregate detected/segmented/registration/reacquisition statistics.
+
+## Preserved product controls
+A start 0 seconds, B start 0.5 seconds, duration 3 seconds (0 means full common duration), FPS 5 (range 2-15), confidence 0.4, 1280x720 A-only opaque background, ORB/RANSAC mapping, three diagnostic panels, WebM generation and HTML5 playback/download.
 
 ## Limitations
-- This is NOT a Kalman filter, ByteTrack, optical-flow tracker or a stronger detector. It cannot recover B if EfficientDet-Lite0 consistently produces no detection after frame 117.
-- Reacquisition may select the wrong person when the scene has multiple people. Do not fabricate a B layer during undetected frames.
-- Person segmentation is still the cropped MediaPipe selfie model. Skis, poles and snow spray may remain incomplete.
-- No automatic gate event synchronization. The default A=0, B=0.5, duration=3, FPS=5 and user-adjustable controls remain.
-- Syntax and archive checks completed. Cloudflare build and Firefox end-to-end video validation are NOT completed.
+- No independent skier re-identification model or optical flow. A wrong candidate can still be chosen after prolonged loss.
+- Cropped generic selfie segmentation can miss skis, poles, lower body and real snow spray. Snow spray extraction is not implemented in this diagnostic beta.
+- Frame caching can exhaust memory on long videos. WebM uses browser MediaRecorder with real-time pacing; exact output duration and frame rate are not guaranteed.
+- No automatic earliest-common-gate synchronization.
+- JavaScript syntax, DOM ID references and ZIP integrity were checked. Cloudflare build, model downloads, Firefox execution and actual frame 117-130 behavior have NOT been validated.
+
+## Deployment
+Upload extracted files to a GitHub **preview branch**, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Do not replace the known-working production branch before the preview passes.
 
 ## Test
-Use the same clips and FPS as V6.5.7. Examine frames 110-125 with the diagnostic frame slider and read the reason code. Compare B visible frames, reacquisition count and gate ghosting with V6.5.7. Deploy to a preview branch before replacing main.
-
-Cloudflare Pages: `npm run build`, output `dist`, preserve `scripts/build.mjs`.
+Use the same A/B clips, start times, duration and FPS as V6.5.8. Inspect frames 117-130: whether distance rejection decreases, whether frame 124 segmentation retry succeeds, whether any wrong target is selected, and whether B remains visible without copying gates.
