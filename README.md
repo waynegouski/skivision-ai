@@ -1,27 +1,22 @@
-# SkiVision AI V6.6.8 Gate Sequence Diagnostics Beta
+# SkiVision AI V6.6.9 Image-Guided Tracking Beta
 
-Complete deployable diagnostic site, based on V6.6.7. Preserves Lite0/Lite2, global tracking, candidate recovery, and focused optical flow.
+Complete deployable tracking diagnostic based on V6.6.8. Includes a true side-by-side comparison: left is V6.6.8 baseline and right is V6.6.9, using the same sampled video frame.
 
-## New functionality
-- `gate-sequence.js` detects red/blue flag-colored connected regions in each decoded frame.
-- Links plausible same-color flag regions across neighboring frames into temporary gate landmark IDs.
-- Records `APPROACHING` and conservative `PASSED_TENTATIVE` events when a reliably detected skier approaches a landmark then moves away in later frames.
-- Checks whether predicted/interpolated boxes overlap a previously passed landmark, and labels `GATE_SEQUENCE_WARNING` without changing the box.
-- Keeps original OBSERVED/RECOVERED boxes untouched, including the first 42 frames.
+## New
+- `image-refine.js` matches colored, non-snow, non-flag image patches between trusted candidate anchors and missing/interpolated frames.
+- Bidirectional matching from both frame 43 and frame 48 anchors when available, with 18 px forward/backward agreement threshold and 44 mean color-error threshold.
+- Refines only frames 43 onward; OBSERVED and RECOVERED detections are preserved.
+- Displays `IMAGE_MATCHED` in cyan only when the image evidence passes validation. Otherwise retains the original status and box.
+- Displays V6.6.8 vs V6.6.9 canvases side by side and status differences.
 
-## Important limitations
-- **This is an experimental temporal gate-ID diagnostic, not a solved gate sequence tracker.** Red/blue connected components may correspond to clothing, gate cloth, or other red/blue objects; camera panning and overlapping gates can cause ID switches.
-- A distance-based departure is not definitive proof of a gate crossing. `PASSED_TENTATIVE` must not be interpreted as confirmed gate order.
-- No actual position correction is performed for frames 44-47. It intentionally avoids moving the box based on uncertain gate identity. The user previously reported that warnings alone did not improve tracking.
-- No automatic skier-gate geometry reconstruction, no verified `ACTIVE/NEXT` progression, no final two-skier composite.
-- Syntax and synthetic gate-ID checks passed; actual 54-frame Firefox run and real gate IDs are not verified.
+## Validation
+- Synthetic textured object moving +8 px between two stationary colored obstacles: the middle image-matched box was at x=37 vs actual x=38 (1 px difference).
+- JavaScript syntax and ZIP integrity passed.
 
-## Tests performed
-- Synthetic 5-frame scene with two moving red/blue colored flag regions: temporary IDs remained 1 and 2 across frames.
-- JavaScript syntax and ZIP integrity checks passed.
+## Limitations
+- The original 54-frame ski video is not available as a complete video file in this execution environment; the uploaded candidate CSV has no image pixels. Real frames 44-47 and 53-54 have NOT been validated.
+- This is color-template matching, not a learned skier appearance model. Gate fabric may still contaminate the anchor crop, especially frame 43. Matching failure is expected when the patch has insufficient non-flag texture.
+- This does not implement confirmed PASSED/ACTIVE/NEXT gate sequence or final two-skier compositing.
 
 ## Deploy
-Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Do not replace the working main branch until frames 43-48 are visually verified.
-
-## Next engineering milestone
-Annotate true gate centers and passing order in a short reference clip, then estimate stable course coordinates across camera pans and use them to reject wrong motion tracks. Do not assign semantic PASSED/ACTIVE/NEXT labels without that validation.
+Upload all files preserving scripts/build.mjs to a Cloudflare Pages preview branch. Build command `npm run build`, output directory `dist`. Do not replace known-good main until comparing frames 43-54.
