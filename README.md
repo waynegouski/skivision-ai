@@ -1,22 +1,23 @@
-# SkiVision AI V6.7.6b: OpenCV initialization and video status hotfix
+# SkiVision AI V6.7.7 Identity Lock - diagnostic beta
 
-This is a complete deployable source package based on the V6.7.6a source archive, not an old tracking experiment.
+Complete source based on V6.7.6b. Retains Lite0/Lite2, camera-motion and gate-analysis modules, OpenCV initialization and video-loading fixes.
 
-## Targeted fixes
-1. Removes `await lib` on the Emscripten OpenCV Module thenable in `app.js`. Uses direct `onRuntimeInitialized` / `Module.then(callback)` and resolves only a boolean, never the Module object. This addresses the observed Firefox `cv/Module.then` script timeout pattern, but browser runtime success is not yet verified.
-2. Registers `loadedmetadata`, `loadeddata` and `error` handlers BEFORE assigning the selected video URL and calling `load()`. Immediately displays the filename and loading state, then duration/resolution or decoder error.
-3. Retains the existing Lite0/Lite2 detection, multi-view camera compensation, global tracking and gate-anchored trajectory logic. No old frame-number-specific tuning.
-4. Adds a 45-second timeout message for OpenCV initialization.
+## New
+- Conservative post-filter for global tracking results: reject sudden jumps, especially large vertical changes and box-scale changes.
+- Reacquisition is tentative: two nearby candidate observations plus score >= 0.30 are required before marking a recovered box OBSERVED.
+- Uncertain interpolated boxes adjacent to rejected detections are suppressed.
+- Rejected frames use `MISSING` rather than misleading `OBSERVED`.
+- Existing CSV export now reflects the filtered track.
 
-## Known limitations
-- OpenCV.js is still loaded on the main browser thread on demand for background registration. This fix removes the nonstandard Promise assimilation but does not eliminate CPU blocking during initial script execution. A Worker refactor may be needed if Firefox continues reporting script timeouts.
-- The video must be decodable by Firefox. This code can report a decoder failure, not fix an unsupported codec.
-- No actual Cloudflare deployment or Firefox video test was performed for this package.
+## Regression on the supplied 267-frame CSV
+- Frame 65 (12.8s): the abrupt vertical jump is rejected and marked MISSING.
+- Frame 86 (17.0s): the flag-area jump is rejected and marked MISSING.
+- Frame 128 (25.4s): the abrupt vertical jump is rejected and marked MISSING.
+- These are candidate-coordinate regression checks, not proof that every accepted box is the actual skier.
+- **This does not guarantee recovery after frame 128.** Better visual identity and camera-motion-compensated object motion are needed to distinguish a skier from a flag in difficult frames.
 
-## Deploy
-Extract all files preserving `scripts/build.mjs`. Recommend a preview branch first; `main` automatically deploys production. Cloudflare Pages build command `npm run build`, output directory `dist`. The OpenCV asset is fetched at build time.
+## Deployment
+Upload all files, keeping scripts/build.mjs. Build command `npm run build`, output directory `dist`. Use a Cloudflare Preview branch before replacing main.
 
-## Validate
-1. Open the V6.7.6b preview and select `385_4300.MP4`. Filename should appear immediately, then metadata and decode status.
-2. Run the existing detection workflow; verify Lite0/Lite2 tracking has not changed.
-3. Only after detection, click the background gate registration button to trigger OpenCV loading. Check the status and Firefox Console.
+## Validation
+JavaScript syntax and ZIP integrity checked. CSV replay tested. Cloudflare build and Firefox end-to-end tracking have NOT been validated.
