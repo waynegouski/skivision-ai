@@ -17,7 +17,7 @@ const $=id=>document.getElementById(id),W=640,H=360,video=document.createElement
 video.muted=true;video.playsInline=true;video.preload='auto';
 const canvas=$('canvas'),ctx=canvas.getContext('2d'),baselineCtx=$('baselineCanvas').getContext('2d'),scratch=document.createElement('canvas');scratch.width=W;scratch.height=H;
 const sc=scratch.getContext('2d',{willReadFrequently:true});
-let lite0=null,lite2=null,url=null,frames=[],globalResult=null,multiViewResult=null,busy=false,cancel=false;
+let lite0=null,lite2=null,url=null,frames=[],globalResult=null,multiViewResult=null,weightResults=null,busy=false,cancel=false;
 const set=(id,text)=>$(id).textContent=text;
 function controls(){const ok=lite0&&lite2&&Number.isFinite(video.duration);$('analyze').disabled=!ok;$('slider').disabled=!frames.length||!globalResult;$('download').disabled=!frames.length||!globalResult}
 async function init(){try{set('modelStatus','加载 MediaPipe WASM...');const vision=await FilesetResolver.forVisionTasks('./vendor/wasm');
