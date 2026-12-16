@@ -3,3 +3,5 @@
 .compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.compare-grid canvas{width:100%;height:auto}@media(max-width:800px){.compare-grid{grid-template-columns:1fr}}
 
 #multiView{display:inline-block;width:auto;margin-right:8px}
+
+.trajectory-toggle{margin:12px 0;color:#b7cbd5;font-size:14px}.trajectory-toggle input{display:inline-block;width:auto;margin-right:8px}
