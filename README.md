@@ -1,26 +1,29 @@
-# SkiVision AI V6.6.4 Turn-Aware Candidate Recovery Beta
+# SkiVision AI V6.6.5 Motion-Aware Tracking Beta
 
-This is a complete Cloudflare Pages deployable **tracking diagnostic**, based on V6.6.3. It is not the two-skier composite.
+Complete static Cloudflare Pages tracking diagnostic, based directly on V6.6.4.
 
-## Targeted changes
-- Preserve the original V6.6.3 global track for the first 42 frames (zero changes in CSV regression).
-- Add a separate `recovery.js` post-processing pass starting at frame 43, without modifying Lite0/Lite2 detectors or original global-tracker.js.
-- Search real candidates in gaps using score, size and position continuity, not just a 0.30 global threshold.
-- Show RECOVERED candidates in blue, OBSERVED in green and cubic INTERPOLATED boxes in yellow. Interpolation is not a true detection.
-- Use cubic Hermite interpolation between recovered anchors for turning trajectories, rather than a straight line.
-- Attempt cautious one-frame tail recovery after last reliable observation; leave uncertain remaining frames MISSING.
+## Implemented
+- Preserve the V6.6.4 global track, candidate recovery, and original Lite0 + Lite2 detection.
+- Add a **sparse pyramidal Lucas-Kanade optical-flow implementation** in pure JavaScript (`flow-tracker.js`) on the stored 640x360 video frames. No third detector or new WASM dependency.
+- Use forward-backward consistency (2.5 px), median translation, and a minimum of 4 consistent tracked image points to accept optical flow.
+- Apply flow only to non-observed/non-recovered frames starting at frame 43; original first 42 frames are never modified.
+- Compare flow result to nearby future observed anchors; reject gross disagreements (>105 px).
+- Mark accepted flow results as `FLOW_TRACKED` in purple. Retain `INTERPOLATED` (yellow) and `MISSING` if flow is unreliable.
+- Keep CSV export and original detection status distinctions.
 
-## Regression on `SkiVision_V6_6_3_Confidence_Tracking.csv`
-- Frames 1-42: byte-equivalent track objects compared with V6.6.3 result (unchanged).
-- Frame 43: candidate x=311, y=171, score=0.5586 marked RECOVERED.
-- Frames 44-47: cubic interpolation only, not a verified detection.
-- Frame 48: candidate x=318, y=158, score=0.2082 marked RECOVERED.
-- Frames 49-51: original OBSERVED track unchanged.
-- Frame 52: candidate x=163, y=157, score=0.1735 marked RECOVERED, tentative.
-- Frames 53-54: remain MISSING.
+## Validation performed
+- JavaScript syntax checks and ZIP integrity.
+- Synthetic textured image translated +4 pixels: optical flow estimated +4.001 px with 16/16 consistent points.
+- The synthetic second frame was marked FLOW_TRACKED.
 
-## Critical caveats
-The recovered candidates and cubic curve are supported by CSV geometry but **have not been validated against the actual video frames in a browser**. A box marked RECOVERED can still be wrong. Frame 43's candidate box is larger than the original body detection, and frame 52's candidate is low-confidence. The code does not implement Lucas-Kanade optical flow; that would require image pixels and an additional validated processing step.
+## Not yet verified
+- The original 54-frame video was NOT available in this code execution session, so the actual frames 43-54 could not be run through the new optical-flow algorithm. Existing candidate CSV has no image pixels and cannot validate flow.
+- Browser execution, Firefox performance, Cloudflare deployment and correctness of boxes on the real skier are NOT verified.
+- Optical flow can fail when the skier has few textures, is occluded by gates, or moves quickly; wrong background features inside a box can shift the result.
+- This is NOT the final two-skier composite, person segmentation, skis/poles or snow-spray extractor.
 
-## Deploy
-Extract all files, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Deploy on a preview branch first; the user's `main` branch publishes directly to production. Inspect frames 42-54 in the actual video before merging.
+## Deployment
+Upload all extracted files, preserving `scripts/build.mjs`, to a GitHub preview branch (recommended `v6.6.5-flow`). Cloudflare Pages build command `npm run build`, output `dist`. Do not overwrite the known-good `main` version until real-video validation.
+
+## Real-video acceptance test
+Use the same video as V6.6.4, 5 FPS, threshold 0.15, start 0, full duration. Compare frames 43-47 and 53-54. Purple FLOW_TRACKED boxes must overlap the actual skier; yellow interpolation must not be reported as detection. Verify frames 1-42 remain identical to V6.6.4. Do not interpret additional purple boxes as proof of tracking accuracy.
