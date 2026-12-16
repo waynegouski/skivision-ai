@@ -1,26 +1,26 @@
-# SkiVision AI V6.6.3 - Confidence-Aware Global Tracking Beta
+# SkiVision AI V6.6.4 Turn-Aware Candidate Recovery Beta
 
-A complete deployable **independent skier detection/tracking diagnostic** built from V6.6.2. This is NOT the final two-video compositor.
+This is a complete Cloudflare Pages deployable **tracking diagnostic**, based on V6.6.3. It is not the two-skier composite.
 
-## Problem found in the actual V6.6.1 candidate CSV
-The previous global track at 9.4-10.2 seconds followed small low-confidence boxes around x=432-470, even though high-confidence candidate detections at 9.6, 9.8 and 10.0 seconds were around x=282, 241 and 190. This is evidence of a likely identity switch, but video pixels are still needed to confirm which person is correct.
+## Targeted changes
+- Preserve the original V6.6.3 global track for the first 42 frames (zero changes in CSV regression).
+- Add a separate `recovery.js` post-processing pass starting at frame 43, without modifying Lite0/Lite2 detectors or original global-tracker.js.
+- Search real candidates in gaps using score, size and position continuity, not just a 0.30 global threshold.
+- Show RECOVERED candidates in blue, OBSERVED in green and cubic INTERPOLATED boxes in yellow. Interpolation is not a true detection.
+- Use cubic Hermite interpolation between recovered anchors for turning trajectories, rather than a straight line.
+- Attempt cautious one-frame tail recovery after last reliable observation; leave uncertain remaining frames MISSING.
 
-## Fix
-- Keep the early, sizeable skier identity anchor.
-- Exclude candidates with score below 0.30 from the reliable trajectory (the detector still logs all candidates).
-- Weight detection confidence more strongly, reduce the per-observation reward that previously favored long low-confidence detours.
-- Penalize sudden velocity changes and allow gaps up to eight sampled frames.
-- Interpolate box **position only** between reliable observations. An interpolated box is not an extracted skier and does not prove visual identity.
-- Do not invent a skier at the end when there are no reliable detections.
+## Regression on `SkiVision_V6_6_3_Confidence_Tracking.csv`
+- Frames 1-42: byte-equivalent track objects compared with V6.6.3 result (unchanged).
+- Frame 43: candidate x=311, y=171, score=0.5586 marked RECOVERED.
+- Frames 44-47: cubic interpolation only, not a verified detection.
+- Frame 48: candidate x=318, y=158, score=0.2082 marked RECOVERED.
+- Frames 49-51: original OBSERVED track unchanged.
+- Frame 52: candidate x=163, y=157, score=0.1735 marked RECOVERED, tentative.
+- Frames 53-54: remain MISSING.
 
-## Regression against `SkiVision_V6_6_1_Global_Tracking(2).csv`
-- Input: 54 sampled frames at 5 FPS.
-- At 9.6, 9.8, 10.0 seconds the revised tracker chooses high-confidence candidate positions x=282, x=241, x=190 instead of low-confidence x=447, x=454, x=461.
-- The gap from 8.4 to 9.4 seconds may be interpolated, and 10.2-10.6 seconds remain MISSING.
-- This is a **candidate-coordinate regression**, not an image-identity or end-to-end browser test. Lower-confidence real skier detections may be excluded.
+## Critical caveats
+The recovered candidates and cubic curve are supported by CSV geometry but **have not been validated against the actual video frames in a browser**. A box marked RECOVERED can still be wrong. Frame 43's candidate box is larger than the original body detection, and frame 52's candidate is low-confidence. The code does not implement Lucas-Kanade optical flow; that would require image pixels and an additional validated processing step.
 
 ## Deploy
-Extract all files, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Use a preview branch first; the user's `main` branch deploys to production.
-
-## Test
-Upload the same B ski clip, choose FPS 5, detector threshold 0.15, start 0, duration 0. Inspect the selected green boxes at 7.8-10.6 seconds and compare with the actual skier in the video. Export the CSV and check OBSERVED/INTERPOLATED/MISSING. Do not integrate into the compositor until the visual identity is confirmed.
+Extract all files, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Deploy on a preview branch first; the user's `main` branch publishes directly to production. Inspect frames 42-54 in the actual video before merging.
