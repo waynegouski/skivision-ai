@@ -1,27 +1,22 @@
-# SkiVision AI V6.6.15 Final-Frame Local Recovery Beta
+# SkiVision AI V6.6.16 - Final Frame Candidate Diagnostics
 
-Complete deployable tracking diagnostic based on V6.6.14. The user verified frames 44–47 BACKWARD_PRIORITY cover the intended moving skier, and frames 1–53 should remain unchanged.
+This is a **complete deployable diagnostic source package**, based on V6.6.15. The existing global tracking, backward priority, gate handling, image-guided recovery and final-frame local recovery remain unchanged.
 
-## Change
-- Adds `tail-recovery.js`, a conservative image-based recovery pass on the **last sampled frame only** (frame 54 for the current 54-frame clip).
-- Uses the prior two reliable boxes (frames 52 and 53) to estimate image-space velocity, then searches a 32-pixel radius around the predicted final position.
-- Compares non-white, non-gate-like textured pixels from the previous frame; rejects mean appearance error above 47 or motion deviation above 25 pixels.
-- Distinguishes stationary gate-color pixels from moving red clothing using temporal pixel change. Rejects boxes with more than 27% stationary flag-like pixels.
-- On success labels the last frame `TAIL_IMAGE_RECOVERED` in green. On failure retains the original result and reports a diagnostic reason.
-- All earlier track entries are copied without modifications. Existing Lite0/Lite2, BACKWARD_PRIORITY, gate warnings, and side-by-side comparison remain intact.
+## New in V6.6.16
+- On the last sampled frame, draw every actual detector candidate in dashed yellow/orange rectangles, with confidence scores C1, C2, etc.
+- Show the final-frame recovery decision (e.g. `RECOVERED`, `MISSING_REFERENCE`, `GATE_CONTAMINATION`, `MOTION_CONFLICT`) directly in the frame information.
+- Distinguish the selected trajectory from detector candidates; a candidate is not proof of correct skier identity.
+- No changes to frames 1-53 or to the recovery acceptance thresholds.
 
-## Tests
-- Synthetic moving textured object x=30,38,46 near a static red gate: final frame recovered at x=46, appearance error 0, gate ratio 0.
-- The two earlier track entries remained value-identical.
-- JavaScript syntax and ZIP integrity checks passed.
+## Why this is useful
+The user visually verified the skier in the late frames even when the tracker reports `MISSING`. We need to determine whether the correct skier is present among detector candidates, or whether the image-based recovery itself rejected the true location. Lowering thresholds blindly can switch to a gate or another skier.
 
-## Limitations
-- The original ski video frame pixels were not available in this execution session, so frame 54 recovery is NOT validated on real footage.
-- A moving flag or camera pan can defeat the stationary-color filter. A red skier with little non-flag-colored texture may be rejected.
-- This is not a final two-skier composite or skier segmentation model. No skis, poles, or snow spray extraction.
+## Test
+1. Deploy on a preview branch; do not replace the validated production site.
+2. Upload the same skier video and run full-video analysis.
+3. Move the slider to the final frame (54/54 in the prior clip).
+4. Inspect the selected box, dashed candidate boxes and `FINAL` reason.
+5. If none of the candidates covers the skier, a stronger detector or local image search is required. If a candidate does cover the skier, investigate identity scoring.
 
-## Deployment
-Upload all extracted files to a preview branch of `waynegouski/skivision-ai`, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Keep known-good V6.6.14 on main until frame 54 is visually verified.
-
-## Acceptance
-Frames 1–53 should be unchanged. Frame 54 should show `TAIL_IMAGE_RECOVERED` only when local image evidence supports the predicted position. If it stays `GATE_OCCLUDED`, that is an honest failed recovery, not a successful detection.
+## Verification status
+JavaScript syntax and ZIP integrity checks passed. Actual Firefox behavior and correct last-frame identity have **not** been validated.
