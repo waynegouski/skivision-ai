@@ -1,29 +1,24 @@
-# SkiVision AI V6.5.5 Gate Ghosting Diagnostic
+# SkiVision AI V6.5.5 Gate Ghosting Diagnostic - full deployable beta
 
-**This is a diagnostic add-on, not a complete replacement website.** It deliberately does not change your working model initialization, tracker, A/B start, duration, FPS, background alignment, or WebM export.
+This is a COMPLETE standalone Cloudflare Pages website, not a patch. It contains the site UI, frame analysis, three diagnostic panels, a composite canvas, WebM recording/player/download, OpenCV worker, and build script.
 
-## Install
-1. Upload `diagnostics.js` to the repository root.
-2. Ensure `scripts/build.mjs` copies `diagnostics.js` to `dist` alongside `app.js`.
-3. Add `import {createGateDiagnostics} from './diagnostics.js';` to the top of the existing module `app.js`.
-4. Create the UI once: `const gateDiagnostics = createGateDiagnostics({mount: document.querySelector('main') || document.body, width:640, height:360});`
-5. In the existing frame-analysis loop, immediately after obtaining the original B `ImageData`, raw MediaPipe mask, and final mapped B layer, call:
+## Purpose
+Locate the source of double gates without altering masks after MediaPipe segmentation:
+- B original frame
+- RAW MediaPipe person mask (before any tracking, fading, or snow enhancement)
+- B layer after homography and alpha mask
 
-```js
-gateDiagnostics.update({
-  source: b,                 // original B ImageData (640x360)
-  rawMask: raw,             // RAW MediaPipe mask, before tracker/fading/snow
-  mappedLayer: layer,       // mapped B layer canvas (rescaled to 640x360 for diagnosis)
-  timeA: A.currentTime,
-  timeB: B.currentTime
-});
-```
+Only video A is used as the opaque 1280x720 background. The B layer uses original person mask and is transformed with OpenCV ORB/RANSAC homography.
 
-6. Keep the existing final composite unchanged. Pause at a frame with ghosting and compare the three panels.
+## Important scope and limitations
+- This is a deliberately isolated diagnostic baseline. It does NOT include the prior tracker, equipment or snow-spray enhancements, and B may be missing more often. That isolation is intentional to locate ghosting.
+- The A/B start, duration, FPS and confidence controls are preserved (0, 0.5, 3, 5, 0.4 defaults). Duration 0 attempts full common time, but memory use is high.
+- No automatic gate event synchronization. No claim of complete skis/poles or real snow spray.
+- Video generation is implemented with MediaRecorder and a browser video player, but output frame pacing/duration and codec support are not verified in Firefox.
+- Code passed JS syntax, HTML element-reference and ZIP integrity checks. Cloudflare build and browser end-to-end processing were NOT tested.
 
-## Interpret
-- Gate appears white in raw mask: MediaPipe is including gate/background pixels.
-- Raw mask clean but mapped layer shows gate: tracker/mask augmentation or layer mapping is introducing it.
-- Mapped B layer clean but final composite ghosts: inspect final render/canvas reuse, or gate mismatch already present in A.
+## Deploy
+Extract all files to the GitHub repository, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Deploy to a preview branch first, because uploading to `main` replaces the current live site.
 
-This does not auto-fix gate ghosting. It isolates the stage without reducing B capture rate. The current repository app.js was not available as a file in this runtime, so the exact integration points must be adjusted to its actual variable names. JavaScript syntax is checked; Firefox integration is not tested.
+## Test
+Upload the same A/B videos, set A=0, B=0.5, duration=3, FPS=5. Analyze, move the frame slider to the gate ghosting moment, and compare all three panels. Then test Generate WebM and playback. Do not merge until both analysis and export succeed.
