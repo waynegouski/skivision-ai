@@ -29,11 +29,11 @@ function search(ref,img,box,pred,{radius=45}={}){const pts=patch(ref,box);if(pts
  return {...best,margin:Number.isFinite(runner)?runner-best.cost:0};
 }
 function lerp(a,b,u){return a+(b-a)*u}
-function nearestAnchor(track,i,step){for(let j=i+step;j>=0&&j<track.length;j+=step)if(['OBSERVED','RECOVERED'].includes(track[j].status)&&track[j].box)return j;return -1}
+function nearestAnchor(track,i,step){for(let j=i+step;j>=0&&j<track.length;j+=step)if(['OBSERVED','RECOVERED','CLEAN_ANCHOR'].includes(track[j].status)&&track[j].box)return j;return -1}
 export function refineImageTrack(frames,baseline,{startFrame=42,maxGap=8}={}){
  const track=baseline.track.map(t=>({...t,box:t.box?{...t.box}:null}));let verified=0,rejected=0;
  for(let i=startFrame;i<track.length;i++){
-  if(['OBSERVED','RECOVERED'].includes(track[i].status))continue;
+  if(['OBSERVED','RECOVERED','CLEAN_ANCHOR'].includes(track[i].status))continue;
   const left=nearestAnchor(track,i,-1),right=nearestAnchor(track,i,1);
   if(left<0||i-left>maxGap)continue;
   const l=track[left].box,hasRight=right>=0&&right-i<=maxGap;
