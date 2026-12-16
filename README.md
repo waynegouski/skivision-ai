@@ -1,27 +1,21 @@
-# SkiVision AI V6.6.12 Bidirectional Framewise Tracking Beta
+# SkiVision AI V6.6.13 Forward / Backward Debug Beta
 
-Complete Cloudflare Pages tracking diagnostic based on V6.6.11. This is not a two-skier composite.
+Complete deployable tracking diagnostic based on V6.6.12. This version deliberately does not alter the accepted tracking boxes. It makes the actual competing forward/backward estimates visible.
 
-## Fixes
-- Preserve V6.6.10's clean frame-43 anchor and the reliable frame-48 detection.
-- Run two **independent adjacent-frame image matching chains**: 43→44→45→46→47 and 48→47→46→45→44. One chain failing does not prevent the other from reaching the intermediate frames.
-- Compare both estimates. Accept `BIDIRECTIONAL_MATCHED` (teal) only if their positions agree within 18 pixels and each appearance match is within its configured error limit.
-- If only one direction succeeds, require a stricter error <=42 and drift <=35 pixels from the anchor-to-anchor motion prior; label it `ONE_WAY_TENTATIVE` (yellow), not a confirmed detection.
-- If both fail or conflict, mark `UNVERIFIED` with no box and display the reason. Do not reuse the stale V6.6.8 cubic interpolation.
-- Keep the left/right comparison and original candidate CSV export.
+## New
+- On frames 44–47, draw the forward image-template estimate as a blue dashed box and backward estimate as a purple dashed box over the right-side video frame.
+- Show both estimates even when rejected by the appearance-error threshold, as long as a candidate coordinate exists. Such boxes are **diagnostic only**, not reliable tracked skiers.
+- Keep original V6.6.8 on the left and V6.6.13 on the right.
+- Keep `BIDIRECTIONAL_MATCHED`, `ONE_WAY_TENTATIVE`, and `UNVERIFIED` logic unchanged.
+- Preserve V6.6.10's clean frame-43 anchor and the first 42 frame results.
 
-## Validation
-- JS syntax and ZIP integrity checks passed.
-- Synthetic 6-frame textured moving target with a stationary red flag: 4/4 intermediate frames were `BIDIRECTIONAL_MATCHED` at x=48,56,64,72; both anchors preserved.
+## Purpose
+The previous screenshot showed `DIRECTION_CONFLICT` at frames 44 and 46 but did not show where either direction actually searched. Compare the blue and purple boxes with the visible skier and overlapping red gate. This identifies which direction is contaminated before changing matching thresholds or model architecture.
 
 ## Limitations
-- The actual ski video for this 54-frame test is not present in this execution session. Browser/real-video correctness of frames 44–47 is NOT verified.
-- This is color/texture template matching, not an instance segmentation model. Red gate occlusion, large skier pose changes and camera movement can still defeat matching.
-- Frame 53–54 logic is unchanged. No third detector or automatic confirmed gate order.
-- No final two-skier composition, skis/poles or snow-spray extraction.
+- No automatic position correction in this version. It is a visualization and diagnostic release, not a tracking improvement.
+- A blue or purple box may be wrong; do not treat a rejected estimate as a confirmed skier detection.
+- Real-video Firefox validation and Cloudflare deployment remain to be done. JS syntax and ZIP integrity were checked.
 
-## Deployment
-Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Keep known-good `main` intact until frame-by-frame validation.
-
-## Test
-Use the same video, 5 FPS and threshold 0.15. Check frame 43 CLEAN_ANCHOR, frames 44–47 (teal BIDIRECTIONAL_MATCHED or yellow ONE_WAY_TENTATIVE), and frame 48 RECOVERED. The UI should show directional error/rejection details. Verify frames 1–42 remain unchanged.
+## Deploy
+Extract all files to a preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Keep your working main version unchanged until verified.
