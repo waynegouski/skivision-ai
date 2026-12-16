@@ -1,19 +1,22 @@
-# SkiVision AI V6.7.10 Dual-Model Color Diagnostic
+# SkiVision AI V6.7.11 - Dual Detector + Camera Motion Diagnostic
 
-Complete source based on V6.7.9. Both existing Lite0 and Lite2 models run on every sampled frame. The raw model results are drawn **simultaneously** on the main video preview:
+Complete standalone Cloudflare Pages diagnostic source (not an incremental patch to the existing V6.7.10 application).
 
-- **Cyan solid boxes:** Lite0 raw person detections.
-- **Orange dashed boxes:** Lite2 raw person detections.
-- **Green tracking box:** final tracking algorithm selection.
-- Each raw box includes its model, index and confidence percent. A checkbox shows/hides raw detections; the frame information reports counts for each model.
+## Included
+- Run Lite0 and Lite2 on the same video frames, show cyan and orange boxes simultaneously.
+- OpenCV.js ORB/RANSAC Worker estimates background motion between consecutive sampled frames.
+- For each Lite2 candidate, compare its center with projected previous-frame Lite2 candidate centers. Residual over **18 analysis pixels** is labeled `INDEPENDENT` (green outline); smaller residual is `BACKGROUND_LIKE` (white outline).
+- Export candidate scores, positions, motion residual and diagnostic label to CSV.
 
-This is deliberately a diagnostic visualization, **not a claimed tracking accuracy improvement**. The tracking/fusion algorithms remain unchanged. The goal is to determine whether the correct skier was detected by Lite0, Lite2, both or neither at the moments of track failure.
+## Critical interpretation
+- This is **not a validated flag detector or skier tracker**. A nearest-neighbor candidate mismatch, parallax, camera cut, fast movement, or ORB failure can produce misleading residuals.
+- A green outline is a motion hypothesis, not proof of skier identity. White does not prove a flag.
+- A true flag exclusion algorithm would require stable background landmarks, consistent multi-frame object association and scene-specific validation.
+- No double-skier compositing or video export in this diagnostic.
+- Code syntax and archive integrity checked, but Cloudflare build and Firefox end-to-end execution are unverified.
+
+## Deploy
+Upload the full contents to a preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Do not replace your production `main` branch until tested.
 
 ## Test
-Upload the current B video, run full-video detection, inspect the user-observed failure intervals (17-18, 65-67, 86-89 and 128 onward). Compare the cyan/orange raw boxes with the green final selection. If either model detects the correct skier but green selects a flag, the fusion/tracking layer is the likely fault. If neither detects the skier, a different detector or crop strategy is needed.
-
-## Deployment
-Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages: build command `npm run build`, output `dist`. Do not replace the working production branch until verified.
-
-## Validation
-JavaScript syntax and ZIP integrity checked. Cloudflare build and browser visual behavior not yet tested.
+Upload the current B video, choose 5 FPS and threshold 0.15, run analysis. Compare cyan Lite0, orange Lite2 and green/white motion annotations around the known flag-confusion intervals. Export the CSV and verify whether the correct skier appears in either model's raw detections.

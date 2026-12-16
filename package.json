@@ -1,14 +1,1 @@
-{
-  "name": "skivision-ai-v6-7-6-gate-anchored",
-  "version": "6.7.10",
-  "private": true,
-  "dependencies": {
-    "@mediapipe/tasks-vision": "0.10.35"
-  },
-  "scripts": {
-    "build": "node scripts/build.mjs"
-  },
-  "engines": {
-    "node": ">=18"
-  }
-}
+{"name":"skivision-v6-7-11-motion-diagnostic","version":"6.7.11","private":true,"dependencies":{"@mediapipe/tasks-vision":"0.10.35"},"scripts":{"build":"node scripts/build.mjs"}}
