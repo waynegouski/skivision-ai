@@ -11,10 +11,9 @@ import {cleanAnchor} from './clean-anchor.js';
 import {propagateCleanAnchor} from './anchor-propagation.js';
 import {bidirectionalTrack} from './bidirectional-tracker.js';
 import {recoverFinalFrame} from './tail-recovery.js';
-import {extractSkier} from './skier-extraction.js';
 const $=id=>document.getElementById(id),W=640,H=360,video=document.createElement('video');
 video.muted=true;video.playsInline=true;video.preload='auto';
-const extractionCanvas=$('extractionCanvas'),extractionCtx=extractionCanvas.getContext('2d'),canvas=$('canvas'),ctx=canvas.getContext('2d'),baselineCtx=$('baselineCanvas').getContext('2d'),scratch=document.createElement('canvas');scratch.width=W;scratch.height=H;
+const canvas=$('canvas'),ctx=canvas.getContext('2d'),baselineCtx=$('baselineCanvas').getContext('2d'),scratch=document.createElement('canvas');scratch.width=W;scratch.height=H;
 const sc=scratch.getContext('2d',{willReadFrequently:true});
 let lite0=null,lite2=null,url=null,frames=[],globalResult=null,busy=false,cancel=false;
 const set=(id,text)=>$(id).textContent=text;
@@ -31,8 +30,7 @@ function paintTrack(c,f,t){c.putImageData(f.image,0,0);if(!t?.box)return;const b
  c.lineWidth=3;c.setLineDash(t.status==='INTERPOLATED'?[8,6]:[]);c.strokeRect(b.x,b.y,b.w,b.h);c.setLineDash([]);
  c.fillStyle='#061d2b';const label=t.status+' '+(t.source||'');c.fillRect(Math.max(0,b.x),Math.max(0,b.y-23),Math.min(210,8*label.length+12),22);c.fillStyle='#fff';c.font='bold 13px sans-serif';c.fillText(label.slice(0,25),Math.max(0,b.x)+5,Math.max(17,b.y-6));}
 function drawDirection(c,b,color,label){if(!b)return;c.save();c.strokeStyle=color;c.lineWidth=2;c.setLineDash([5,3]);c.strokeRect(b.x,b.y,b.w,b.h);c.setLineDash([]);c.fillStyle=color;c.font='bold 13px sans-serif';c.fillText(label,Math.max(0,b.x),Math.max(13,b.y-6));c.restore()}
-function show(i){if(!globalResult||!frames.length)return;const f=frames[i],t=globalResult.track[i],old=globalResult.baselineTrack[i];
- const box=t.box||null,ex=extractSkier(f.image,box,i>0?frames[i-1].image:null,{padding:1.8,spray:true});extractionCtx.clearRect(0,0,W,H);extractionCtx.putImageData(ex.image,0,0);set('extractionInfo',`帧 ${i+1}/${frames.length} · ${ex.status} · 人物候选像素 ${ex.bodyPixels} · 飞雪候选像素 ${ex.sprayPixels}。黑色背景代表透明区域。`);paintTrack(baselineCtx,f,old);paintTrack(ctx,f,t);
+function show(i){if(!globalResult||!frames.length)return;const f=frames[i],t=globalResult.track[i],old=globalResult.baselineTrack[i];paintTrack(baselineCtx,f,old);paintTrack(ctx,f,t);
  const directions=globalResult.bidirectional?.directions?.[i];if(directions){drawDirection(ctx,directions.forwardBox,'#28b7ff','FORWARD');drawDirection(ctx,directions.backwardBox,'#c884ff','BACKWARD')}
  // Final-frame diagnostic: draw all detector candidates without changing the chosen track.
  if(i===frames.length-1){const tail=globalResult.tailRecovery||{};const candidates=[...(f.candidates||[])].sort((a,b)=>(b.score||0)-(a.score||0));
