@@ -1,27 +1,22 @@
-# SkiVision AI V6.7.4 Passing-Anchor Center-Weighted Tracking Beta
+# SkiVision V6.7.5 - Trajectory visualization and center-persistence patch
 
-This is a full deployable source package based on V6.7.3 and retaining the V6.6.16 overhead tracking branch.
+This is a **standalone integration patch**, not a complete website. Do NOT replace the current V6.7.4 source with this ZIP.
 
-## New identity-selection behavior
-- In mid-slope multi-view mode, score full candidate trajectories with **40% center proximity near the candidate's largest-area passing event**, 25% approach/pass/away scale trend, 20% continuity, 10% detector confidence and 5% movement.
-- The 40% center score is used to choose the identity track, NOT to force every later detection toward the center. A tracked skier may legitimately move to the image edge.
-- Enforce a minimum trajectory length (12% of sampled frames) and span (15%) to reduce preference for a brief central bystander.
-- Display the selected passing-anchor frame and centrality score in analysis metrics.
-- No hardcoded frame-107/C2 identity. The user-verified frame 107 C2 is an acceptance check, not a production constant.
-- Checkbox OFF retains the V6.6.16 overhead processing branch.
+## Contents
+- `trajectory-overlay.js`: 1px low-opacity gray-blue observed track, muted yellow dashed predicted track, small red identity-switch markers. Default 30-frame history.
+- `scoreTrajectory`: weighted center persistence × reliable detection coverage × passing bonus × continuity penalty. Prediction/interpolation frames do not increase coverage.
 
-## Known limitations
-- The weights are experimental and may still select the wrong person; the trajectory DP may omit a correct candidate before final scoring.
-- Passing-anchor size and center position are proxies, not a true depth or camera-distance measurement.
-- Camera-motion module is still a coarse translation estimate. No appearance re-identification network.
-- This is a B-skier detection/tracking diagnostic, NOT final segmentation or double-video compositing.
-- Syntax, ZIP integrity, and a synthetic two-track regression are checked; Firefox and real mid-slope footage are NOT yet validated.
+## Integration with existing V6.7.4
+1. Place `trajectory-overlay.js` alongside `app.js`.
+2. In `app.js` import: `import {drawTrajectory,scoreTrajectory} from './trajectory-overlay.js';`
+3. In the function that renders the currently selected frame, AFTER drawing the source video image but BEFORE drawing the current green detection box, call:
+   `drawTrajectory(ctx, globalResult.track, currentFrameIndex, {windowSize:30});`
+   Use the actual canvas context, global result variable, and zero-based frame index in your source.
+4. To compare alternative identity tracks, call `scoreTrajectory(candidatePath, frames.length, {width:W,height:H})`. Do not score a path until candidates have passed identity-link checks. Preserve the original V6.6.16 branch.
+5. In `scripts/build.mjs`, add `'trajectory-overlay.js'` to the copied files list.
+6. Update the visible version in `index.html` only after full integration and browser verification.
 
-## Deploy
-Extract all files, keeping scripts/build.mjs. Cloudflare Pages build command `npm run build`, output directory `dist`. Prefer preview branch `v6.7.4-passing-anchor` so the known-good V6.6.16 is not overwritten.
-
-## Test
-1. New mid-slope B video: check the multi-view box and analyze full video at 5 FPS.
-2. Inspect the selected passing anchor around the skier's nearest approach, then track identity toward both ends.
-3. At frame 107 verify that the selected candidate is C2 (as confirmed by the user), not C3. Do not interpret an OBSERVED status alone as identity correctness.
-4. On the original overhead video, uncheck multi-view and compare with V6.6.16.
+## Limitations
+- Camera-stabilized trajectory is not implemented in this patch; drawing pixel positions alone does not correct camera pans.
+- This does not automatically choose B or enforce the user-confirmed frame-99 and frame-267 C2 anchors. Those are regression checkpoints.
+- No actual V6.7.4 full-source integration or Firefox runtime validation was possible in this execution environment.
