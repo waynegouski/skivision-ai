@@ -1,21 +1,22 @@
-# SkiVision AI V6.6.13 Forward / Backward Debug Beta
+# SkiVision AI V6.6.14 Backward-Priority Tracking Beta
 
-Complete deployable tracking diagnostic based on V6.6.12. This version deliberately does not alter the accepted tracking boxes. It makes the actual competing forward/backward estimates visible.
+Complete deployable tracking diagnostic based on V6.6.13. The user visually verified that the purple BACKWARD boxes in frames 44–46 follow the skier, while the blue FORWARD boxes are distracted by the nearby gate.
 
-## New
-- On frames 44–47, draw the forward image-template estimate as a blue dashed box and backward estimate as a purple dashed box over the right-side video frame.
-- Show both estimates even when rejected by the appearance-error threshold, as long as a candidate coordinate exists. Such boxes are **diagnostic only**, not reliable tracked skiers.
-- Keep original V6.6.8 on the left and V6.6.13 on the right.
-- Keep `BIDIRECTIONAL_MATCHED`, `ONE_WAY_TENTATIVE`, and `UNVERIFIED` logic unchanged.
-- Preserve V6.6.10's clean frame-43 anchor and the first 42 frame results.
-
-## Purpose
-The previous screenshot showed `DIRECTION_CONFLICT` at frames 44 and 46 but did not show where either direction actually searched. Compare the blue and purple boxes with the visible skier and overlapping red gate. This identifies which direction is contaminated before changing matching thresholds or model architecture.
+## Targeted change
+- Preserve all existing Lite0/Lite2 detection, global tracking, clean frame-43 anchor, and frame-48 reliable detection.
+- When forward and backward image estimates disagree at frames 44–46, prefer BACKWARD only if its appearance error is <=55, its distance to the frame-48 anchor is plausible (<=58 pixels per remaining frame), and the anchor size ratio is <=3.
+- Mark the chosen box `BACKWARD_PRIORITY` in purple and record both directional errors and the conflict gap.
+- Keep the original bidirectional fusion when estimates agree within 18 pixels.
+- Leave frames outside 44–46 unchanged by this new conflict rule. Reject unreliable backward estimates as UNVERIFIED rather than blindly accept them.
+- Keep the side-by-side comparison and both diagnostic FORWARD/BACKWARD dashed boxes.
 
 ## Limitations
-- No automatic position correction in this version. It is a visualization and diagnostic release, not a tracking improvement.
-- A blue or purple box may be wrong; do not treat a rejected estimate as a confirmed skier detection.
-- Real-video Firefox validation and Cloudflare deployment remain to be done. JS syntax and ZIP integrity were checked.
+- The backward preference is informed by this specific clip's visual test. It is not a general guarantee for arbitrary videos.
+- No actual source video was run end-to-end in the code environment. Browser validation is still required.
+- The implementation is a tracking diagnostic, not a complete two-skier composite, skier segmentation or gate synchronization product.
 
 ## Deploy
-Extract all files to a preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Keep your working main version unchanged until verified.
+Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Keep the working main branch until frames 43–48 are verified.
+
+## Test
+Use the same ski video at 5 FPS and threshold 0.15. Frames 44–46 should show a purple BACKWARD_PRIORITY final box when the checks pass. Confirm it follows the skier, not the near red gate. Frame 47 should retain its previously accepted bidirectional match; frames 1–43 and 48 onward should not regress.
