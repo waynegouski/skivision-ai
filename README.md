@@ -1,27 +1,26 @@
-# SkiVision AI V6.6.1 Full-Video Global Tracking Beta
+# SkiVision AI V6.6.2 - Identity-Anchored Global Tracking Beta
 
-This is a COMPLETE, independent Cloudflare Pages detection-and-tracking benchmark, based on V6.6. It does not replace the working A+B compositor.
+This is a COMPLETE standalone Cloudflare Pages tracking test site based on V6.6.1. It does not overwrite or integrate with the working A+B video compositor.
 
-## Implementation
-1. Analyze the **entire selected B video** with both EfficientDet-Lite0 and EfficientDet-Lite2 at the selected 2/5/10 FPS.
-2. Save all person candidates from both models, not just the highest-scoring box. Fuse overlapping candidates (IoU > 0.45).
-3. After all frames are processed, run a whole-video dynamic-programming track association using detection confidence, spatial continuity, size change and overlap.
-4. Select a long, smooth track globally rather than committing to the highest-confidence detection in frame one.
-5. Interpolate gaps of up to five missing sampled frames **only between two observed boxes**. The interpolated position is marked and is NOT a reconstructed skier image.
-6. Review each frame and export every candidate plus the selected global trajectory as CSV.
+## What changed
+- Preserves the full-video Lite0 + Lite2 candidate collection, global dynamic-programming association, bidirectional gap interpolation, frame slider and CSV export.
+- Anchors the global track to a plausible, sizeable first-frame detection instead of letting a long-lived small distant candidate dominate the total score.
+- Rejects sudden candidate-area collapses below 15% of the initial skier box and abrupt per-link scale changes (>3x for one sampled frame).
+- Uses stronger position and size penalties while still allowing turns and short gaps.
+- Explicitly labels OBSERVED, INTERPOLATED and MISSING. Interpolation is position-only, not an extracted skier image.
 
-## Important limitations
-- The global scoring is a heuristic. It can select a different visible person or switch identity when trajectories cross. It does NOT yet incorporate gate positions, person appearance embeddings, ByteTrack, or a trained skier-specific model.
-- The 640x360 sampling and 2/5/10 FPS may miss small or fast-moving skiers. Full video processing may take time and memory.
-- There is NO person segmentation, skis/poles/snow spray extraction, course alignment, A/B synchronization or WebM composite export in this standalone V6.6.1 benchmark.
-- No actual Firefox/Cloudflare end-to-end validation has been completed. JS syntax, synthetic trajectory unit test, DOM reference checks and ZIP integrity were checked.
+## Actual regression test with the user's V6.6.1 CSV
+- Input: 54 sampled frames and 618 recorded person candidates.
+- V6.6.1 incorrectly selected a distant 9x15 box at frame 17.
+- This V6.6.2 tracker selects the 26x32 candidate at (198,188) in frame 17 and continues on the foreground skier candidate through frame 52 in the recorded data.
+- Frames 53-54 remain MISSING under the conservative identity rule. This is safer than claiming an unrelated distant candidate is the skier.
+- This is an offline test against recorded candidate coordinates, not a live video/model test. The CSV does not prove every candidate's identity.
 
-## Deploy
-Use a new Cloudflare Pages preview project or GitHub branch `v6.6.1-global-tracking`; do NOT overwrite the existing main production compositor.
-- Build command: `npm run build`
-- Output directory: `dist`
-- Root directory: repository root
-- The build copies `global-tracker.js` and downloads Lite0/Lite2 models at build time.
+## Limitations
+- The initial identity anchor can still be wrong when the first frame contains multiple similarly sized people. The 15% area floor may reject a skier who becomes very small late in a different video.
+- This version does NOT yet recognize gates, appearance embeddings, person segmentation, skis, poles, snow spray, A/B course alignment or composite WebM output.
+- JavaScript syntax, ZIP integrity, DOM references and recorded-candidate regression checks passed. Firefox and Cloudflare deployment remain unverified.
 
-## Test
-Upload `412_9330.mov`, use the same 5 FPS and 0.15 threshold as V6.6, and analyze the full video. Inspect the selected box near 8.4-9.4 seconds and after the final gate. Download the CSV and distinguish OBSERVED vs INTERPOLATED vs MISSING. Only integrate the track into the compositor after the target identity is visually confirmed across the entire run.
+## Deploy and test
+Deploy to a separate preview branch or Pages project. Cloudflare Pages build command `npm run build`, output `dist`.
+Upload the same B clip, start 0, duration 0, FPS 5, threshold 0.15. Inspect frames 13-20 and 40-54. Do not replace the production compositor until the entire track is visually validated.
