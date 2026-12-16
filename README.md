@@ -1,25 +1,17 @@
-# SkiVision AI V6.5.2 Video Studio (complete website source)
+# SkiVision AI V6.5.3 B continuity beta
 
-## What changed
-- Replaced the six diagnostic views with ONE 1280x720 composite preview.
-- Added real WebM video generation, an HTML5 video player with controls, and a download link.
-- Complete Cloudflare Pages source package: index.html, style.css, app.js, tracker.js, equipment.js, opencv-worker.js, package.json, scripts/build.mjs.
-- Video A is opaque and the sole full-frame background; the aligned, masked B layer is composited over it.
-- Analysis runs before video generation. The exporter encodes cached composite frames using MediaRecorder and captureStream(0) requestFrame.
+Complete source based on V6.5.2, retaining the same controls and values for A start, B start, duration and FPS.
 
-## Important limitations
-- **Browser end-to-end recording has NOT been tested.** A JavaScript encoder implementation and visible video player are present, but successful WebM playback is not yet verified.
-- Default analysis is 3 seconds at 5 FPS to avoid memory issues. Enter duration 0 for the full common duration, but this may exhaust memory.
-- Export is based on actual analyzed samples, not 25/30 FPS full-frame interpolation. MediaRecorder uses real-time timestamps; final duration and timing must be tested.
-- Person segmentation remains a generic MediaPipe selfie model. B may disappear, and skis, poles, or snow spray may be missing. Snow candidates are heuristic, not a trained snow model.
-- Time alignment remains a manual fixed offset. No automatic earliest-gate synchronization.
-- Homography and mesh registration may not align every gate, especially with parallax and camera panning.
+## Change
+- Added short temporal alpha smoothing for B's segmentation mask.
+- If B is briefly lost, the current B video pixels are displayed through a fading previous mask for up to two analyzed frames. This may cause ghosting, so the fallback is deliberately brief.
+- Reset mask state at the start of every new analysis.
+- Keeps the 1280x720 A background, OpenCV registration, MediaPipe segmentation, snow candidate extraction, Generate WebM, preview and download.
+
+## Limitations
+- This is NOT reliable skier re-identification, leg reconstruction, or true optical-flow tracking. A stale mask may include snow background or misalign after rapid camera motion. The original segmentation model may still omit legs, skis and poles.
+- No changes to the existing manual A/B start, duration or FPS settings. Default duration 3 seconds, FPS 5, A start 0, B start 0.5. Duration 0 selects full common duration, but memory usage can be excessive.
+- Code syntax and ZIP integrity verified. Firefox runtime and WebM export not verified.
 
 ## Deploy
-Extract all files and upload to GitHub. Preserve scripts/build.mjs path. Cloudflare Pages: build command `npm run build`, output `dist`. Prefer a preview branch instead of replacing a known-good production version.
-
-## Test
-1. Load both videos, wait for both OpenCV and MediaPipe ready.
-2. Click Analyze and Compose; verify the single canvas shows A+B.
-3. Click Generate WebM; verify a video element appears and plays, then download it.
-4. Compare generated duration to analysis duration, and inspect B visibility and gate alignment.
+Upload the full source preserving scripts/build.mjs. Cloudflare Pages build command npm run build, output directory dist. Use a preview branch first to protect the working main deployment.
