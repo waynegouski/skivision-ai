@@ -1,26 +1,30 @@
-# SkiVision AI V6.7.8 - Appearance-Based Reacquisition Beta
+# SkiVision AI V6.7.9 Occlusion-Aware Recovery Beta
 
-Complete Cloudflare Pages source, built on V6.7.7. This is a full-video skier detection/tracking diagnostic, not the final two-video composite.
+Complete source based on V6.7.8. Preserves Lite0/Lite2 detection, multi-view motion compensation, gate analysis, OpenCV initialization fix, identity lock and appearance recovery.
 
 ## New
-- `appearance-recovery.js`: compares 24-bin RGB histograms, local texture and aspect ratio for candidate boxes against trusted neighboring track boxes.
-- Bidirectional anchor check: candidates must be consistent with earlier and later accepted observations where available.
-- Spatial gate and detection confidence threshold prevent arbitrary switches to a distant flag.
-- Iterative recovery of missing frames; uncertain detections stay `MISSING` rather than being invented.
-- The UI reports the number of appearance-recovered frames and remaining missing frames.
-- Existing Lite0/Lite2, camera-motion modules, gate analysis and V6.7.6b OpenCV initialization remain in place.
+- `occlusion-propagation.js` checks short gaps between reliable detections for overlapping candidate boxes and labels uncertain predicted positions `OCCLUDED`, not `OBSERVED`.
+- After a confirmed detection/reacquisition, it propagates the identity anchor forward to search subsequent candidate boxes using appearance, size, position and motion.
+- Requires supporting candidate evidence in the next frame before marking a propagated recovery as `OBSERVED`.
+- Exposes counts of occlusion predictions and confirmed propagation recoveries.
 
-## Important limitations
-- This is a **lightweight color/texture re-identification heuristic**, not a learned ReID network or full camera-motion-compensated optical flow.
-- Similar-colored flags, strong camera motion and small distant skier boxes can still fool the system.
-- The current 267-frame CSV has candidate coordinates but no frame pixels, so it cannot validate appearance matching. Actual video re-analysis is required.
-- Recovered boxes must be checked visually, particularly near frames 65, 86 and 128. Do not interpret a higher observed count alone as improved identity accuracy.
-- No actual Firefox/Cloudflare end-to-end validation has been performed.
+## User-reported scenarios
+- Frames 17-18: first overlap between B and another visible person. The new occlusion state is intended to preserve the target hypothesis without treating a predicted box as a true observation.
+- Frames 65-67 and 86-89: previous target switches and missing detections. The recovery stage tries nearby appearance-consistent candidates and rejects unrelated objects.
+- Frame 128 onward: a successful appearance reacquisition can now seed forward propagation, instead of being an isolated recovered frame.
 
-## Checks
-- JavaScript syntax check for app.js, appearance-recovery.js and build.mjs.
-- Synthetic image regression: reacquires a matching moving red region and rejects a blue flag-only candidate.
-- ZIP integrity check.
+## Limits
+- This is a lightweight image histogram and geometric tracker, not a trained ReID model or true optical-flow occlusion tracker.
+- Overlap alone does not prove an occlusion. False `OCCLUDED` labels are possible.
+- Predicted boxes are NOT confirmed detections. Recovery requires next-frame evidence.
+- No guarantee that the same target is correctly tracked across every camera movement or that frames 17/18, 65/67, 86/89, 128+ are fixed.
+- No double-skier video compositing in this diagnostic build.
 
-## Deployment
-Upload all extracted files, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Prefer a Preview branch before replacing main.
+## Verification
+- JavaScript syntax checks passed.
+- Synthetic test: recovers appearance-consistent moving target through short missing gaps and rejects a flag-only candidate.
+- ZIP integrity check passed.
+- Actual 267-frame video pixels were not available to this test, so real-world tracking accuracy remains unverified. The old CSV contains coordinates, not image data.
+
+## Deploy
+Upload all extracted files to a GitHub preview branch, preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output directory `dist`. Do not replace production `main` until visual regression tests pass.
