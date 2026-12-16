@@ -1,22 +1,23 @@
-# SkiVision AI V6.6.17 Multi-View Identity Diagnostic
+# SkiVision V6.6.18 Experimental Identity Patch
 
-Based directly on the user-provided V6.6.16 source files. **The original V6.6.16 tracking modules are copied unchanged.**
+This is a targeted replacement module for the deployed V6.6.17 diagnostic, NOT a complete deployable website.
 
-## New
-- Experimental multi-view identity hypothesis in `multiview-tracker.js`: choose a clear, relatively large person candidate anywhere in the video as an anchor, then associate detections forward and backward using color appearance, scale and motion.
-- Display its candidate track as **yellow dashed MULTIVIEW TEST** boxes, alongside the original V6.6.16 baseline. Yellow boxes are not automatically considered correct.
-- Firefox video seek: one retry after 350 ms, 6.5-second timeout per attempt and error timestamps.
-- Original V6.6.16 final-frame diagnostic remains.
+## Replace
+- In the GitHub repository root, replace `multiview-tracker.js` with this file.
+- Keep `app.js`, V6.6.16 baseline modules, `package.json` and `scripts/build.mjs` unchanged.
+- Confirm `scripts/build.mjs` copies `multiview-tracker.js` into `dist`.
 
-## Important limitations
-- This is an **experimental identity diagnostic**, not a validated solution for the three-view `385_4300.MP4` clip. An automatic large-person anchor may be a bystander or another skier.
-- Camera pan compensation and robust re-identification are not yet implemented. The clothing-color signature can be distorted by light, snow and distance.
-- The V6.6.16 pipeline has hardcoded recovery anchors near frame 42. Those remain intact to avoid regressing the previously validated 54-frame clip; they are not automatically correct for a new clip.
-- At 2 FPS the detector can miss rapid turns. Higher FPS might trigger Firefox decode/seek errors.
-- No segmentation or two-skier composite in this diagnostic build.
+## Changes
+- Removes the old early preference for a large stationary/near-stationary target by adding a temporal static-position penalty.
+- Uses appearance color, center displacement, velocity and bounding-box scale in both forward and backward candidate association.
+- Rejects uncertain matches instead of drawing a stationary yellow box indefinitely.
+- Maintains the same exported `multiViewTrack(frames, options)` interface and return fields.
 
-## Deployment
-Upload all files preserving `scripts/build.mjs`. Cloudflare Pages build command `npm run build`, output `dist`. Prefer a preview branch; do not replace the validated `main` without a rollback point.
+## What it does NOT prove
+- It does not know which skier is intended, nor can it identify a gate perfectly under camera motion.
+- This is not a trained re-identification model or optical flow. Fast camera pans, similar clothing, gates and bystanders can still cause errors.
+- The 267-frame V6.6.17 candidate CSV has not been provided; the older V6.6.3 CSV is not a replacement for the new yellow trajectory.
+- Syntax and synthetic sanity checks only; browser and real-video accuracy are unverified.
 
-## Test
-Analyze `385_4300.MP4` at 2 FPS and threshold 0.15. Compare the original V6.6.16 boxes against the yellow MULTIVIEW TEST candidate in downhill, level and uphill views. Record the first wrong frame, whether the yellow box selected another skier/gate, and the chosen anchor frame. Do not call the new algorithm validated until those frames have been visually checked.
+## Regression checks to run
+At 5 FPS inspect frames 19-36, 110-111, 143-146 and after 146. Yellow `MV_UNVERIFIED` is preferable to a wrong skier or gate. Compare with unchanged V6.6.16 baseline. Do not overwrite the production version without a rollback commit.
